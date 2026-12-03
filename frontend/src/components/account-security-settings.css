@@ -1,0 +1,15 @@
+.settings-card.account-security-card { margin-top: 18px; padding: 0; }
+.account-security-content { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px 18px; }
+.account-security-icon { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; background: #eef0ff; color: var(--primary); border-radius: 9px; }
+.account-security-description { flex: 1 1 230px; }
+.account-security-description h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 13px; }
+.account-security-description p, .account-security-form p { margin: 0; color: #526079; font-size: 12px; line-height: 1.55; }
+.account-security-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 18px 14px; font-size: 12px; }
+.account-security-form .warning { margin: 0; }
+.account-security-form .form-actions { gap: 8px; }
+.account-security-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.account-security-pair svg { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 8px; }
+.account-security-pair > div { flex: 1 1 195px; min-width: 0; }
+.account-security-pair details { margin-top: 10px; font-size: 12px; }
+.account-security-pair summary { color: #4457ba; cursor: pointer; }
+.account-security-pair code { display: block; margin-top: 6px; overflow-wrap: anywhere; }

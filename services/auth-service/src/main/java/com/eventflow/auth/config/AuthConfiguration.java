@@ -1,5 +1,6 @@
 package com.eventflow.auth.config;
 import javax.crypto.SecretKey;
+import java.time.Clock;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
@@ -12,6 +13,7 @@ import com.eventflow.auth.domain.AppUser;
 import com.eventflow.auth.repository.AppUserRepository;
 @Configuration
 public class AuthConfiguration {
+    @Bean Clock authClock() { return Clock.systemUTC(); }
     @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
     @Bean JwtEncoder jwtEncoder(SecretKey key) { return new NimbusJwtEncoder(new ImmutableSecret<>(key)); }
     @Bean ApplicationRunner initialUser(AppUserRepository users,PasswordEncoder passwords,

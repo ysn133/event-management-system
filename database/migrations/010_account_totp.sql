@@ -1,0 +1,7 @@
+BEGIN;
+ALTER TABLE app_users
+    ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(128),
+    ADD COLUMN IF NOT EXISTS totp_last_step BIGINT,
+    ADD COLUMN IF NOT EXISTS totp_pending_secret VARCHAR(128),
+    ADD COLUMN IF NOT EXISTS totp_pending_until TIMESTAMPTZ;
+COMMIT;

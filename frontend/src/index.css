@@ -129,3 +129,6 @@
 .event-date-sort { display: inline-flex; align-items: center; gap: 5px; margin: -5px 0; padding: 5px 0; border: 0; background: transparent; color: #4457ba; font: inherit; text-transform: inherit; letter-spacing: inherit; white-space: nowrap; }
 .event-date-sort:hover { text-decoration: underline; }
 .event-date-sort .ascending { transform: rotate(180deg); }
+
+.login-totp-back { display: block; margin: 12px auto 0; padding: 6px 8px; border: 0; background: transparent; color: #4457ba; font: inherit; font-size: 13px; }
+.login-totp-back:hover { text-decoration: underline; }

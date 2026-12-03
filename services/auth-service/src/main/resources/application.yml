@@ -35,6 +35,9 @@ app:
     allowed-origin: ${FRONTEND_ORIGIN:http://localhost:5173}
 
 auth:
+  totp:
+    email: ${AUTH_TOTP_EMAIL:}
+    secret: ${AUTH_TOTP_SECRET:}
   jwt:
     secret: ${JWT_SECRET}
     issuer: ${JWT_ISSUER:eventflow}
