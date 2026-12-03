@@ -1,0 +1,45 @@
+.expense-print-report { display: none; }
+
+@page eventflow-expenses { size: A4 portrait; margin: 13mm 14mm; }
+
+@media print {
+  body:has(> .expense-print-report) { background: #fff; }
+  body:has(> .expense-print-report) > #root { display: none !important; }
+
+  .expense-print-report {
+    display: block;
+    page: eventflow-expenses;
+    color: #172033;
+    font: 9.5pt/1.35 Arial, sans-serif;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .expense-print-heading { border-top: 2pt solid #253861; padding-top: 3.5mm; break-inside: avoid; }
+  .expense-print-brand { display: flex; align-items: baseline; justify-content: space-between; color: #253861; }
+  .expense-print-brand strong { font-size: 11pt; }
+  .expense-print-brand span { font-size: 8pt; letter-spacing: .13em; }
+  .expense-print-report h1 { font-size: 23pt; line-height: 1.15; margin: 3mm 0 1.5mm; color: #172033; }
+  .expense-print-event { font-size: 12pt; font-weight: 700; margin: 0 0 1mm; overflow-wrap: anywhere; }
+  .expense-print-reference { margin: 0 0 .7mm; color: #485570; }
+  .expense-print-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 4mm 0 3mm; border-block: .6pt solid #cdd4df; background: #f4f6fa; break-inside: avoid; }
+  .expense-print-totals > div { padding: 2.5mm; min-width: 0; }
+  .expense-print-totals > div + div { border-left: .6pt solid #cdd4df; }
+  .expense-print-totals dt { font-size: 8pt; color: #485570; }
+  .expense-print-totals dd { font-size: 11pt; font-weight: 700; margin: 1mm 0 0; font-variant-numeric: tabular-nums; }
+  .expense-print-scope { margin: 0 0 3mm; color: #485570; overflow-wrap: anywhere; break-inside: avoid; }
+  .expense-print-scope p { margin: 0 0 .8mm; }
+  .expense-print-report table { table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .expense-print-report thead { display: table-header-group; }
+  .expense-print-report tr { break-inside: avoid; }
+  .expense-print-report :is(th, td) { padding: 1.9mm 2mm; vertical-align: top; text-align: left; border-bottom: .5pt solid #d7dde7; overflow-wrap: anywhere; color: #172033; }
+  .expense-print-report th { font-size: 8pt; letter-spacing: 0; text-transform: none; background: #eef1f7; border-block: .6pt solid #9babca; }
+  .expense-print-report :is(th, td):last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .expense-print-report tbody tr:nth-child(even) { background: #f8f9fc; }
+  .expense-print-report td small { display: block; margin-top: .6mm; font-size: 8pt; color: #485570; }
+  .expense-print-date { width: 16%; }
+  .expense-print-category { width: 20%; }
+  .expense-print-status { width: 15%; }
+  .expense-print-amount { width: 17%; }
+  .expense-print-empty { padding: 3mm 0; border-top: .5pt solid #d7dde7; }
+}
