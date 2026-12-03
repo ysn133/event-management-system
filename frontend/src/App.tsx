@@ -22,7 +22,7 @@ import salleService from './services/salleService'
 import reservationService from './services/reservationService'
 import type { Reservation, ReservationCreate, ReservationUpdate } from './types/reservation'
 import type { BilanFinancier, Budget, BudgetAlertLevel, BudgetStatistiques, Depense as ApiDepense, DepenseFilters, DepenseForm, DepenseStatut } from './types/budget'
-import type { Evenement, EvenementStatut } from './types/evenement'
+import type { Evenement, EvenementPage, EvenementStatut } from './types/evenement'
 import type { Prestataire, PrestataireCreateForm, UtilisationPrestataire, ContractForm } from './types/prestataire'
 import type { Salle, SalleForm } from './types/salle'
 type EventItem = { id: number; organizerId: number; title: string; description: string; type: string; date: string; end: string; location: string; status: EvenementStatut; budget: number }
@@ -187,7 +187,7 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
       </header>
       <div className="content">
         {path === '/' && <Dashboard events={events} expenses={expenses} go={go} />}
-        {path === '/evenements' && <EventsPage events={events} setEvents={setEvents} loading={eventsLoading} loadError={eventsError} go={go} flash={flash} />}
+        {path === '/evenements' && <EventsPage setEvents={setEvents} go={go} flash={flash} />}
         {path.startsWith('/evenements/') && <EventDetail event={events.find(e => e.id === Number(path.split('/')[2]))} loading={eventsLoading} setEvents={setEvents} go={go} flash={flash} />}
         {path === '/budgets' && <BudgetPage events={events} flash={flash} go={go} />}
         {path === '/budgets/depenses' && <ExpenseManagementPage events={events} flash={flash} />}
@@ -229,19 +229,42 @@ function Kpi({ label, value, note, icon: Icon, tone }: any) { return <div classN
 function CardHead({ title, subtitle, action, onClick }: any) { return <div className="card-head"><div><h3>{title}</h3><p>{subtitle}</p></div>{action && <Button kind="ghost" onClick={onClick}>{action}<ChevronRight size={16} /></Button>}</div> }
 function Timeline() { return <div className="timeline">{[['Événement créé', 'Conférence IA 2026', 'Il y a 2 h', CalendarDays], ['Salle réservée', 'Palais des Congrès', 'Hier', Building2], ['Invitation confirmée', 'Meryem Alaoui', 'Hier', Check], ['Dépense enregistrée', 'Équipement audiovisuel', '22 mars', CreditCard]].map(([a, b, c, Icon]: any) => <div key={a}><span><Icon size={15} /></span><p><strong>{a}</strong><small>{b}</small></p><time>{c}</time></div>)}</div> }
 
-function EventsPage({ events, setEvents, loading, loadError, go, flash }: any) {
-  const [search, setSearch] = useState(''), [statusFilter, setStatusFilter] = useState<EvenementStatut | ''>(''), [page, setPage] = useState(0), [result, setResult] = useState<EventItem[] | null>(null), [totalPages, setTotalPages] = useState(1), [totalElements, setTotalElements] = useState(0), [searching, setSearching] = useState(false), [modal, setModal] = useState(false), [saving, setSaving] = useState(false), [error, setError] = useState('')
+function EventsPage({ setEvents, go, flash }: { setEvents: (update: (events: EventItem[]) => EventItem[]) => void; go: (path: string) => void; flash: (message: string) => void }) {
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<EvenementStatut | ''>('')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [sort, setSort] = useState<'asc' | 'desc'>('asc')
+  const [page, setPage] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const [result, setResult] = useState<EvenementPage | null>(null)
+  const [listError, setListError] = useState('')
+  const [modal, setModal] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const invalidRange = Boolean(fromDate && toDate && fromDate > toDate)
+
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearching(true)
-      evenementService.list({ q: search || undefined, statut: statusFilter || undefined, page, size: 10, sort: 'dateDebut,asc' })
-        .then(response => { setResult(response.content.map(mapEvenement)); setTotalPages(response.totalPages); setTotalElements(response.totalElements); setError('') })
-        .catch(requestError => setError(getEvenementErrorMessage(requestError)))
-        .finally(() => setSearching(false))
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [search, statusFilter, page])
-  const filtered = result ?? events
+    setResult(null)
+    setListError('')
+    if (invalidRange) return
+    const request = new AbortController()
+    const timer = window.setTimeout(() => {
+      void evenementService.list({
+        q: search.trim() || undefined,
+        statut: statusFilter || undefined,
+        dateDebut: fromDate ? toIsoDateTime(`${fromDate}T00:00:00`) : undefined,
+        dateFin: toDate ? toIsoDateTime(`${toDate}T23:59:59.999`) : undefined,
+        page, size: 10, sort: `dateDebut,${sort}`,
+      }, request.signal)
+        .then(response => { if (!request.signal.aborted) setResult(response) })
+        .catch(reason => { if (!request.signal.aborted) setListError(getEvenementErrorMessage(reason)) })
+    }, search ? 250 : 0)
+    return () => { window.clearTimeout(timer); request.abort() }
+  }, [search, statusFilter, page, fromDate, toDate, sort, invalidRange, revision])
+
+  const filtered = result?.content.map(mapEvenement) ?? []
+  const searching = !invalidRange && !listError && result === null
   const submit = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault()
     const form = new FormData(ev.currentTarget)
@@ -258,6 +281,7 @@ function EventsPage({ events, setEvents, loading, loadError, go, flash }: any) {
         statut: 'PLANIFIE',
       })
       setEvents((current: EventItem[]) => [...current, mapEvenement(created)])
+      setRevision(value => value + 1)
       setModal(false)
       flash('Événement créé avec succès')
     } catch (requestError) {
@@ -267,9 +291,46 @@ function EventsPage({ events, setEvents, loading, loadError, go, flash }: any) {
     }
   }
   return <><PageIntro eyebrow="Gestion" title="Événements" text="Planifiez et suivez tous vos événements depuis un seul espace." action="Créer un événement" onClick={() => setModal(true)} />
-    {loadError && <div className="warning">{loadError}</div>}
-    <section className="card table-card"><div className="toolbar"><label className="search-box"><Search size={17} /><input value={search} onChange={e => { setSearch(e.target.value); setPage(0) }} placeholder="Rechercher un événement..." /></label><div className="filter-buttons"><select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as EvenementStatut | ''); setPage(0) }}><option value="">Tous les statuts</option>{(['PLANIFIE', 'CONFIRME', 'EN_COURS', 'TERMINE', 'ANNULE'] as EvenementStatut[]).map(status => <option key={status} value={status}>{eventStatusLabel(status)}</option>)}</select></div></div>
-      <div className="table-scroll"><table><thead><tr><th>Événement</th><th>Date</th><th>Lieu</th><th>Statut</th><th /></tr></thead><tbody>{!loading && filtered.map((e: EventItem) => <tr key={e.id} onClick={() => go(`/evenements/${e.id}`)}><td><strong>{e.title}</strong><small>EVT-{String(e.id).padStart(3, '0')}</small></td><td>{prettyDate(e.date)}</td><td><span className="with-icon"><MapPin size={14} />{e.location}</span></td><td><Badge tone={eventStatusTone(e.status)}>{eventStatusLabel(e.status)}</Badge></td><td><button className="icon-btn"><MoreHorizontal size={18} /></button></td></tr>)}</tbody></table>{(loading || searching) && <p className="description">Chargement des événements...</p>}{!loading && !searching && !filtered.length && <p className="description">Aucun événement trouvé.</p>}</div><div className="pagination"><span>{totalElements || filtered.length} événement(s)</span><div><button disabled={page === 0} onClick={() => setPage(value => value - 1)}>Précédent</button><button className="current">{page + 1}</button><button disabled={page + 1 >= totalPages} onClick={() => setPage(value => value + 1)}>Suivant</button></div></div></section>
+    <section className="card table-card">
+      <div className="event-list-toolbar">
+        <label className="event-list-search">Rechercher
+          <span className="search-box"><Search size={16} aria-hidden="true" /><input value={search} onChange={e => { setSearch(e.target.value); setPage(0) }} placeholder="Titre ou lieu…" /></span>
+        </label>
+        <label>Statut<select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as EvenementStatut | ''); setPage(0) }}>
+          <option value="">Tous les statuts</option>
+          {(['PLANIFIE', 'CONFIRME', 'EN_COURS', 'TERMINE', 'ANNULE'] as const).map(status => <option key={status} value={status}>{eventStatusLabel(status)}</option>)}
+        </select></label>
+        <fieldset className="event-list-period">
+          <legend>Période de l’événement</legend>
+          <label>Début au plus tôt<input type="date" value={fromDate} onChange={e => { setFromDate(e.target.value); setPage(0) }} /></label>
+          <label>Fin au plus tard<input type="date" value={toDate} onChange={e => { setToDate(e.target.value); setPage(0) }} /></label>
+        </fieldset>
+        {(fromDate || toDate) && <Button kind="secondary" onClick={() => { setFromDate(''); setToDate(''); setPage(0) }}>Effacer les dates</Button>}
+      </div>
+      {invalidRange && <p className="warning" role="alert">La date de fin doit être égale ou postérieure à la date de début.</p>}
+      {listError && <p className="warning" role="alert">{listError}</p>}
+      <div className="table-scroll">
+        <table aria-busy={searching}>
+          <thead><tr><th>Événement</th>
+            <th aria-sort={sort === 'asc' ? 'ascending' : 'descending'}>
+              <button type="button" className="event-date-sort"
+                title={sort === 'asc' ? 'Trier du plus récent au plus ancien' : 'Trier du plus ancien au plus récent'}
+                onClick={() => { setSort(value => value === 'asc' ? 'desc' : 'asc'); setPage(0) }}>
+                Date de début <ChevronDown className={sort === 'asc' ? 'ascending' : undefined} size={15} aria-hidden="true" />
+              </button>
+            </th>
+            <th>Lieu</th><th>Statut</th><th />
+          </tr></thead>
+          <tbody>{!invalidRange && filtered.map(e => <tr key={e.id} onClick={() => go(`/evenements/${e.id}`)}><td><strong>{e.title}</strong><small>EVT-{String(e.id).padStart(3, '0')}</small></td><td>{prettyDate(e.date)}</td><td><span className="with-icon"><MapPin size={14} />{e.location}</span></td><td><Badge tone={eventStatusTone(e.status)}>{eventStatusLabel(e.status)}</Badge></td><td><button className="icon-btn"><MoreHorizontal size={18} /></button></td></tr>)}</tbody>
+        </table>
+        {searching && <p className="description" role="status">Chargement des événements…</p>}
+        {result && !invalidRange && !filtered.length && <p className="description">Aucun événement trouvé.</p>}
+      </div>
+      {result && !invalidRange && <div className="pagination">
+        <span>{result.totalElements} événement(s)</span>
+        {result.totalPages > 1 && <div><button type="button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Précédent</button><span aria-current="page"> {page + 1} / {result.totalPages} </span><button type="button" disabled={page + 1 >= result.totalPages} onClick={() => setPage(value => value + 1)}>Suivant</button></div>}
+      </div>}
+    </section>
     {modal && <Modal title="Créer un événement" onClose={() => setModal(false)}><form onSubmit={submit} className="form-grid"><label className="full">Titre<input name="title" maxLength={200} required placeholder="Ex. Forum des entrepreneurs" /></label><label className="full">Lieu<input name="location" maxLength={255} placeholder="Ville ou adresse" /></label><label>Date et heure de début<input name="date" type="datetime-local" required /></label><label>Date et heure de fin<input name="end" type="datetime-local" required /></label><label className="full">Description<textarea name="description" placeholder="Décrivez l’événement..." /></label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="secondary" onClick={() => setModal(false)}>Annuler</Button><Button type="submit">{saving ? 'Création...' : 'Créer l’événement'}</Button></div></form></Modal>}</>
 }
 

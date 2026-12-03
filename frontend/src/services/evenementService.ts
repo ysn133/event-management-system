@@ -21,8 +21,8 @@ const evenementApi = axios.create({
 secureApi(evenementApi)
 
 const evenementService = {
-  list: async (params: EvenementSearchParams = {}): Promise<EvenementPage> => {
-    const response = await evenementApi.get<EvenementPage>('/evenements', { params })
+  list: async (params: EvenementSearchParams = {}, signal?: AbortSignal): Promise<EvenementPage> => {
+    const response = await evenementApi.get<EvenementPage>('/evenements', { params, signal })
     return response.data
   },
 
