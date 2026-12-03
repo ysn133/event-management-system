@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -129,6 +130,29 @@ class DepenseCreationIntegrationTests {
                 .andExpect(jsonPath("$.statut").value("PREVUE"));
 
         assertThat(depenseRepository.findAll().getFirst().getStatut()).isEqualTo("PREVUE");
+    }
+
+    @Test
+    void replaysAPlannedExpenseWithoutDuplicatingOrRecreatingItAfterDeletion() throws Exception {
+        var budget = budgetRepository.saveAndFlush(new Budget(95L, new BigDecimal("5000.00")));
+        var key = UUID.randomUUID().toString();
+        var body = """
+                {"description":"Diplômes","montant":900,"categorie":"Impression","dateDepense":"2027-10-23","statut":"PREVUE"}
+                """;
+        var request = post("/api/budgets/{id}/depenses", budget.getId()).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content(body);
+        var first = mockMvc.perform(request).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.statut").value("PREVUE")).andReturn().getResponse().getHeader("Location");
+        mockMvc.perform(request).andExpect(status().isCreated()).andExpect(header().string("Location", first));
+        assertThat(depenseRepository.count()).isEqualTo(1);
+
+        mockMvc.perform(post("/api/budgets/{id}/depenses", budget.getId()).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("900", "950")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EXPENSE_REQUEST_CONFLICT"));
+        depenseRepository.deleteAll();
+        mockMvc.perform(request).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXPENSE_REQUEST_CONFLICT"));
+        assertThat(depenseRepository.count()).isZero();
     }
 
     @Test

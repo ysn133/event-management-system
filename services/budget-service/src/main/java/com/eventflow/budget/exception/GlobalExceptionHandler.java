@@ -13,6 +13,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(DepenseRequestConflictException.class)
+    public ResponseEntity<ApiError> handleExpenseRequestConflict(DepenseRequestConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("EXPENSE_REQUEST_CONFLICT", exception.getMessage()));
+    }
+
     @ExceptionHandler(SourceServiceUnavailableException.class)
     public ResponseEntity<ApiError> handleSourceUnavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ApiError.of("SOURCE_UNAVAILABLE",

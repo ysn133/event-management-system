@@ -192,6 +192,17 @@ paths:
       description: |
         Le dépassement du montant total est autorisé. Il sera signalé par
         le champ `depassement` du bilan financier.
+        Avec une clé d’idempotence, la même demande retourne la dépense initiale
+        sans la recréer. Une clé réutilisée avec un contenu différent, ou après
+        la suppression de la dépense initiale, entraîne un conflit.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Référence de création unique dans ce budget.
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -205,7 +216,7 @@ paths:
               dateDepense: '2026-11-20'
       responses:
         '201':
-          description: Dépense créée
+          description: Dépense créée ou retrouvée à partir de sa clé d’idempotence
           headers:
             Location:
               description: URI de la dépense créée

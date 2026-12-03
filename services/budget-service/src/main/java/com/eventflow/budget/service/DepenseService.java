@@ -1,6 +1,11 @@
 package com.eventflow.budget.service;
 
 import java.util.List;
+import java.util.HexFormat;
+import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 import org.springframework.stereotype.Service;
 import org.springframework.data.domain.Sort;
@@ -9,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.eventflow.budget.domain.Budget;
 import com.eventflow.budget.domain.Depense;
+import com.eventflow.budget.domain.DepenseCreateReceipt;
+import com.eventflow.budget.domain.DepenseStatut;
 import com.eventflow.budget.dto.DepenseCreateRequest;
 import com.eventflow.budget.dto.DepenseFilterRequest;
 import com.eventflow.budget.dto.DepenseResponse;
@@ -17,12 +24,14 @@ import com.eventflow.budget.dto.DepenseUpdateRequest;
 import com.eventflow.budget.exception.BudgetNotFoundException;
 import com.eventflow.budget.exception.BudgetClosedException;
 import com.eventflow.budget.exception.DepenseNotFoundException;
+import com.eventflow.budget.exception.DepenseRequestConflictException;
 import com.eventflow.budget.exception.BudgetExceededException;
 import com.eventflow.budget.integration.RoomReservation;
 import com.eventflow.budget.integration.RoomReservationPort;
 import com.eventflow.budget.repository.DepenseTotals;
 import com.eventflow.budget.repository.BudgetRepository;
 import com.eventflow.budget.repository.DepenseRepository;
+import com.eventflow.budget.repository.DepenseCreateReceiptRepository;
 
 @Service
 public class DepenseService {
@@ -30,14 +39,17 @@ public class DepenseService {
     private final BudgetRepository budgetRepository;
     private final DepenseRepository depenseRepository;
     private final RoomReservationPort roomReservationPort;
+    private final DepenseCreateReceiptRepository createReceipts;
 
     public DepenseService(
             BudgetRepository budgetRepository,
             DepenseRepository depenseRepository,
-            RoomReservationPort roomReservationPort) {
+            RoomReservationPort roomReservationPort,
+            DepenseCreateReceiptRepository createReceipts) {
         this.budgetRepository = budgetRepository;
         this.depenseRepository = depenseRepository;
         this.roomReservationPort = roomReservationPort;
+        this.createReceipts = createReceipts;
     }
 
     @Transactional
@@ -79,8 +91,25 @@ public class DepenseService {
 
     @Transactional
     public DepenseResponse create(Long budgetId, DepenseCreateRequest request) {
+        return create(budgetId, request, null);
+    }
+
+    @Transactional
+    public DepenseResponse create(Long budgetId, DepenseCreateRequest request, UUID requestId) {
         Budget budget = budgetRepository.lockById(budgetId)
                 .orElseThrow(() -> new BudgetNotFoundException(budgetId));
+        String fingerprint = requestId == null ? null : fingerprint(request);
+        if (requestId != null) {
+            var existing = createReceipts.findByBudget_IdAndRequestId(budgetId, requestId);
+            if (existing.isPresent()) {
+                var receipt = existing.get();
+                if (!receipt.getFingerprint().equals(fingerprint)) {
+                    throw new DepenseRequestConflictException("Cette référence est déjà liée à une demande différente.");
+                }
+                return depenseRepository.findById(receipt.getDepenseId()).map(DepenseResponse::from)
+                        .orElseThrow(() -> new DepenseRequestConflictException("La dépense de cette demande a été supprimée."));
+            }
+        }
         ensureOpen(budget);
         ensureWithinBudget(budget, request.montant(), request.statut(), java.math.BigDecimal.ZERO, null);
 
@@ -94,7 +123,23 @@ public class DepenseService {
         depense.updateCommentaire(request.commentaire());
 
         depense = depenseRepository.saveAndFlush(depense);
+        if (requestId != null) createReceipts.save(new DepenseCreateReceipt(budget, requestId, depense.getId(), fingerprint));
         return DepenseResponse.from(depense);
+    }
+
+    private static String fingerprint(DepenseCreateRequest request) {
+        var fields = List.of(request.description(), request.montant().stripTrailingZeros().toPlainString(),
+                request.categorie(), request.dateDepense().toString(),
+                java.util.Objects.requireNonNullElse(request.statut(), DepenseStatut.PREVUE.name()),
+                java.util.Objects.requireNonNullElse(request.commentaire(), ""));
+        var canonical = new StringBuilder();
+        for (String field : fields) canonical.append(field.length()).append(':').append(field);
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException("SHA-256 unavailable", error);
+        }
     }
 
     @Transactional
