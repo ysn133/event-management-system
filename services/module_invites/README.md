@@ -243,12 +243,19 @@ les autres modules :
 
 | Écran | Fichier | Contenu |
 |---|---|---|
-| Menu **Invités** (`/invites`) | `src/pages/InvitesPage.tsx` | Répertoire : recherche par nom, e-mail ou téléphone, ajout, modification, suppression, événements d'un invité. |
-| Détail d'un événement, onglet **Invités** | `src/components/EventGuestsTab.tsx` | Statistiques, association d'invités, réponse de chaque invité, envoi de l'invitation, retrait. |
+| Menu **Invités → Par événement** (`/invites`) et onglet **Invités** du détail d'un événement | `src/components/EventGuestsTab.tsx` | Statistiques, association et import CSV d'invités, réponse, envoi de l'invitation, retrait. |
+| Menu **Invités → Répertoire** (`/invites/repertoire`) | `src/pages/InvitesPage.tsx` | Recherche par nom, e-mail ou téléphone, ajout, modification, suppression, événements d'un invité. |
 | Appels HTTP | `src/services/inviteService.ts` | Une fonction par route de ce service ; `VITE_INVITES_API_URL` (défaut `http://localhost:5003/api/v1`). |
 
 Pour que le navigateur puisse appeler ce service, `CORS_ORIGINS` doit contenir `http://localhost:5173`.
 Quand l'envoi est simulé (`NOTIFICATION_BACKEND=simulated`), l'interface l'indique : aucun message réel n'est envoyé.
+
+Dans **Événements → Invités → Importer un CSV**, téléchargez le modèle ou exportez une feuille Excel en
+CSV UTF-8 (virgule ou point-virgule). Le fichier contient les colonnes `nom`, `email`, `telephone`.
+Chaque personne doit avoir un nom et au moins un moyen de contact. La prévisualisation permet de
+choisir les lignes à importer, dans la limite de 250 lignes et 256 Ko par fichier. Une adresse exacte qui
+correspond à un seul contact du répertoire permet de le réutiliser sans le modifier. L'import crée des
+associations non envoyées et vérifie à nouveau la capacité à la confirmation.
 
 ## Endpoints
 
@@ -274,9 +281,14 @@ saisis sont traités comme du texte.
 | Méthode et chemin | Succès | Erreurs |
 |---|---|---|
 | `POST /evenements/{evenement_id}/invites/{invite_id}` | 201 | 404 (invité ou événement), **409** doublon |
+| `POST /evenements/{evenement_id}/invites/import` | 200 | 400 (CSV invalide), 404 (événement), 409 (capacité), 422 (requête), 503 (service dépendant indisponible) |
 | `GET /evenements/{evenement_id}/invites?statut=` | 200 | 404 |
 | `GET /invites/{invite_id}/evenements?statut=` | 200 | 404 |
 | `DELETE /evenements/{evenement_id}/invites/{invite_id}` | 204 | 404, **409** si envoyée ou répondue |
+
+L'import reçoit le texte sous la clé JSON `csv`. Par défaut, il retourne une prévisualisation sans
+écriture. Avec `confirmer: true`, il importe les lignes admissibles, limitées aux numéros physiques
+transmis sous `lignes` si cette propriété est présente.
 
 ### Invitations
 

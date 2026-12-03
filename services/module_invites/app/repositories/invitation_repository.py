@@ -136,6 +136,14 @@ class InvitationRepository:
         )
         return self._session.scalars(statement).first()
 
+    def ids_deja_associes(self, evenement_id: int, invite_ids: set[int]) -> set[int]:
+        if not invite_ids:
+            return set()
+        statement = select(Invitation.invite_id).where(
+            Invitation.evenement_id == evenement_id, Invitation.invite_id.in_(invite_ids)
+        )
+        return set(self._session.scalars(statement))
+
     # ------------------------------------------------------------------ listes paginées
 
     def _page(self, statement: Select, count_statement: Select, limit: int, offset: int):

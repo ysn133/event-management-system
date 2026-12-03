@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 from app.core.enums import StatutInvitation
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.security import AccessPolicy
+from app.schemas.import_invites import ImportInvitesRequest, ImportInvitesResponse, LigneImportInvite
+from app.schemas.invite import InviteCreate
+from app.services.import_invites import lire_invites_csv
 from app.services.base import BaseService, SessionLike
 from app.services.capacite import places_occupees, verifier_capacite
 
 if TYPE_CHECKING:
     from app.clients.evenement_client import EvenementClient
     from app.clients.salle_client import SalleClient
+    from app.models.invite import Invite
     from app.repositories.invitation_repository import InvitationRepository
     from app.repositories.invite_repository import InviteRepository
 
@@ -75,6 +80,69 @@ class AssociationService(BaseService):
         self._evenement_ou_404(evenement_id)
         return self._invitations.list_invites_of_event(
             evenement_id, statut=statut, limit=limit, offset=offset
+        )
+
+    def importer(self, evenement_id: int, request: ImportInvitesRequest) -> ImportInvitesResponse:
+        self._evenement_ou_404(evenement_id)
+        lignes = lire_invites_csv(request.csv)
+        if not request.confirmer:
+            return self._traiter_import(evenement_id, lignes, confirmer=False, selection=None)
+        with self.transaction():
+            self._invitations.verrouiller_evenement(evenement_id)
+            return self._traiter_import(
+                evenement_id, lignes, confirmer=True,
+                selection=set(request.lignes) if request.lignes is not None else None,
+            )
+
+    def _traiter_import(
+        self, evenement_id: int, lignes: list[tuple[LigneImportInvite, InviteCreate | None]],
+        *, confirmer: bool, selection: set[int] | None,
+    ) -> ImportInvitesResponse:
+        # La confirmation refait la résolution et le calcul des places sous le verrou de l'événement.
+        capacite = self._salles.capacite_evenement(evenement_id)
+        occupees = places_occupees(self._invitations.compter_par_statut(evenement_id))
+        par_email: dict[str, list[Invite]] = defaultdict(list)
+        emails = {invite.email.lower() for _, invite in lignes if invite and invite.email}
+        for invite in self._invites.get_by_emails(emails):
+            if invite.email:
+                par_email[invite.email.strip().lower()].append(invite)
+        deja_associes = self._invitations.ids_deja_associes(
+            evenement_id, {invite.id for invites in par_email.values() for invite in invites}
+        )
+        vus = set()
+        candidats = []
+        for ligne, invite in lignes:
+            if invite is None:
+                continue
+            email = invite.email.lower() if invite.email else None
+            # Sans e-mail, on ne fusionne pas avec le répertoire sur la base du nom.
+            cle = ("email", email) if email else ("contact", invite.nom.casefold(), invite.telephone)
+            correspondances = par_email.get(email, []) if email else []
+            if cle in vus:
+                ligne.statut, ligne.message = "IGNORE", "Doublon dans le fichier"
+                continue
+            vus.add(cle)
+            if len(correspondances) > 1:
+                ligne.statut, ligne.message = "IGNORE", "Plusieurs invités du répertoire ont cette adresse"
+                continue
+            existant = correspondances[0] if correspondances else None
+            if existant is not None:
+                if existant.id in deja_associes:
+                    ligne.statut, ligne.message = "IGNORE", "Déjà associé à cet événement"
+                    continue
+                ligne.statut, ligne.message = "REUTILISE", f"Contact du répertoire conservé : {existant.nom}"
+            if selection is None or ligne.ligne in selection:
+                candidats.append((invite, existant))
+
+        if confirmer and candidats:
+            verifier_capacite(capacite, occupees, supplementaires=len(candidats))
+            for invite, existant in candidats:
+                contact = existant if existant is not None else self._invites.add(**invite.model_dump())
+                self._invitations.add(contact.id, evenement_id)
+        importes = len(candidats) if confirmer else 0
+        return ImportInvitesResponse(
+            lignes=[ligne for ligne, _ in lignes], importes=importes,
+            places_restantes=None if capacite.total is None else max(0, capacite.total - occupees - importes),
         )
 
     def evenements_de_invite(

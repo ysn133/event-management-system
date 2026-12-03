@@ -55,3 +55,18 @@
 }
 
 .guests-scope .guest-capacity-alert{margin:0 0 14px}
+
+.guest-import-body { padding: 18px 22px; display: grid; gap: 12px; color: var(--ink); }
+.guest-import-body p { margin: 0; font-size: 12px; line-height: 1.5; }
+.guest-import-upload { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.guest-import-upload label { flex: 1 1 220px; min-width: 0; display: grid; gap: 5px; color: #46536e; font-size: 12px; font-weight: 600; }
+.guest-import-upload input { width: 100%; min-width: 0; min-height: 38px; }
+.guest-import-upload a { text-decoration: none; }
+.guest-import-hint, .guest-import-summary { color: #526079; }
+.guest-import-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; }
+.guest-import-preview { border: 1px solid var(--line); border-radius: 8px; max-height: min(330px, 38vh); }
+.guest-import-preview th { position: sticky; top: 0; }
+.guest-import-preview tr { cursor: default; }
+.guest-import-preview td, .guest-import-preview th { padding: 8px 10px; }
+.guest-import-preview .badge { white-space: normal; }
+.guest-import-body .form-actions { gap: 8px; }

@@ -31,6 +31,12 @@ class InviteRepository:
     def get(self, invite_id: int) -> Invite | None:
         return self._session.get(Invite, invite_id)
 
+    def get_by_emails(self, emails: set[str]) -> list[Invite]:
+        if not emails:
+            return []
+        statement = select(Invite).where(func.lower(func.trim(Invite.email)).in_(emails))
+        return list(self._session.scalars(statement))
+
     def list(self, *, limit: int, offset: int) -> tuple[list[Invite], int]:
         total = self._session.scalar(select(func.count(Invite.id))) or 0
         statement = select(Invite).order_by(Invite.id).limit(limit).offset(offset)

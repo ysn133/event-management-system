@@ -20,6 +20,65 @@ def test_association_a_un_evenement_existant(client, creer_invite, creer_eveneme
     assert corps["etat_envoi"] == "NON_ENVOYEE"
 
 
+def test_import_csv_previsualise_puis_associe_la_selection_sans_envoi(client, creer_invite, creer_evenement):
+    evenement_id = creer_evenement()
+    invite_id = creer_invite(nom="Nom conservé", email="guest@example.com")
+    base = f"/api/v1/evenements/{evenement_id}/invites"
+    csv = (
+        "\ufeffnom;email;telephone\n"
+        '"Nom; du fichier";GUEST@example.com;\n'
+        "Doublon;guest@example.com;\n"
+        "Nouveau;new@example.com;\n"
+        "Sans contact;;\n"
+    )
+    apercu = client.post(f"{base}/import", json={"csv": csv})
+    assert apercu.status_code == 200, apercu.text
+    assert [ligne["statut"] for ligne in apercu.json()["lignes"]] == ["REUTILISE", "IGNORE", "NOUVEAU", "INVALIDE"]
+    assert client.get(base).json()["total"] == 0
+    assert client.get("/api/v1/invites").json()["total"] == 1
+
+    confirmation = client.post(f"{base}/import", json={"csv": csv, "confirmer": True, "lignes": [2]})
+    assert confirmation.status_code == 200, confirmation.text
+    assert confirmation.json()["importes"] == 1
+    invites = client.get(base).json()["items"]
+    assert [(item["id"], item["nom"], item["etat_envoi"]) for item in invites] == [(invite_id, "Nom conservé", "NON_ENVOYEE")]
+    assert client.get("/api/v1/invites").json()["total"] == 1
+    nouvel_apercu = client.post(f"{base}/import", json={"csv": csv})
+    assert nouvel_apercu.json()["lignes"][0]["message"] == "Déjà associé à cet événement"
+
+
+def test_import_csv_reverifie_capacite_sans_ecriture_partielle(client, creer_invite, creer_evenement, salles, associer):
+    evenement_id = creer_evenement()
+    salles.definir(evenement_id, 2)
+    base = f"/api/v1/evenements/{evenement_id}/invites"
+    csv = "nom,email,telephone\nAlice,alice@example.com,\nBob,bob@example.com,\n"
+    assert client.post(f"{base}/import", json={"csv": csv}).json()["places_restantes"] == 2
+
+    associer(evenement_id, creer_invite())
+    refuse = client.post(f"{base}/import", json={"csv": csv, "confirmer": True})
+    assert refuse.status_code == 409
+    assert refuse.json()["error"]["code"] == "CAPACITE_SALLE_DEPASSEE"
+    assert client.get("/api/v1/invites").json()["total"] == 1
+
+    accepte = client.post(f"{base}/import", json={"csv": csv, "confirmer": True, "lignes": [3]})
+    assert accepte.status_code == 200, accepte.text
+    assert accepte.json()["importes"] == 1 and accepte.json()["places_restantes"] == 0
+    assert [item["nom"] for item in client.get(base).json()["items"]][-1] == "Bob"
+
+
+def test_import_csv_ignore_adresse_ambigue_et_ne_fusionne_pas_par_nom(client, creer_invite, creer_evenement):
+    creer_invite(nom="Alice", email="double@example.com")
+    creer_invite(nom="Alice", email="DOUBLE@example.com")
+    evenement_id = creer_evenement()
+    base = f"/api/v1/evenements/{evenement_id}/invites"
+    csv = "nom;email;telephone\nAlice;double@example.com;\nAlice;;0612345678\n"
+    reponse = client.post(f"{base}/import", json={"csv": csv, "confirmer": True})
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["importes"] == 1
+    assert reponse.json()["lignes"][0]["statut"] == "IGNORE"
+    assert client.get(base).json()["items"][0]["telephone"] == "0612345678"
+
+
 def test_association_a_un_evenement_inexistant(client, creer_invite):
     reponse = client.post(url(999, creer_invite()))
     assert reponse.status_code == 404

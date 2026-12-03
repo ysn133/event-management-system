@@ -7,9 +7,21 @@ from app.api.responses import reponses
 from app.core.enums import StatutInvitation
 from app.schemas.association import EvenementAssocieRead, InviteAssocieRead
 from app.schemas.common import Page
+from app.schemas.import_invites import ImportInvitesRequest, ImportInvitesResponse
 from app.schemas.invitation import InvitationRead
 
 router = APIRouter(tags=["Associations événement-invité"])
+
+
+@router.post(
+    "/evenements/{evenement_id}/invites/import",
+    response_model=ImportInvitesResponse,
+    summary="Prévisualiser ou confirmer un import d'invités CSV",
+    description="La confirmation associe les lignes valides sélectionnées sans envoyer d’invitation.",
+    responses=reponses(400, 401, 403, 404, 409, 422, 500, 502, 503),
+)
+def importer_invites(evenement_id: Identifiant, request: ImportInvitesRequest, service: AssociationServiceDep):
+    return service.importer(evenement_id, request)
 
 
 @router.post(

@@ -1,7 +1,8 @@
 // Onglet « Invités » du détail d'un événement : statistiques, invités associés, réponses, envoi.
 // Relié au service Invités (port 5003). Les événements eux-mêmes restent gérés par le service Événements.
 import { FormEvent, useEffect, useState } from 'react'
-import { Mail, Phone, Plus, Search, Send, Trash2, UserPlus, Users } from 'lucide-react'
+import { Mail, Phone, Plus, Search, Send, Trash2, Upload, UserPlus, Users } from 'lucide-react'
+import GuestImportModal from './GuestImportModal'
 import inviteService, { getInviteErrorMessage } from '../services/inviteService'
 import type { CanalEnvoi, Invite, InviteAssocie, StatistiquesInvitations, StatutInvitation } from '../types/invite'
 import { Badge, Button, DeleteModal, EmptyAction, Modal } from './ui'
@@ -23,6 +24,7 @@ export default function EventGuestsTab({ event, flash, go }: Props) {
   const [reload, setReload] = useState(0)
   const [busyId, setBusyId] = useState<number | null>(null)
   const [associating, setAssociating] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [sending, setSending] = useState<InviteAssocie | null>(null)
   const [removing, setRemoving] = useState<InviteAssocie | null>(null)
 
@@ -85,7 +87,10 @@ export default function EventGuestsTab({ event, flash, go }: Props) {
             {invitationStatuses.map(status => <option key={status} value={status}>{invitationStatusLabel(status)}</option>)}
           </select>
         </div>
-        <Button disabled={stats?.places_restantes === 0} onClick={() => setAssociating(true)}><UserPlus size={16} />Associer un invité</Button>
+        <div className="guest-actions">
+          <Button kind="secondary" onClick={() => setImporting(true)}><Upload size={15} />Importer un CSV</Button>
+          <Button disabled={stats?.places_restantes === 0} onClick={() => setAssociating(true)}><UserPlus size={16} />Associer un invité</Button>
+        </div>
       </div>
       {loading && guests.length === 0 ? <p className="description">Chargement des invités...</p>
         : error && guests.length === 0 ? <div className="empty"><h3>Erreur de chargement</h3><p>{error}</p><Button onClick={refresh}>Réessayer</Button></div>
@@ -125,6 +130,10 @@ export default function EventGuestsTab({ event, flash, go }: Props) {
         </>}
     </section>
     {associating && <AssociateModal event={event} onClose={() => setAssociating(false)} onAssociated={() => refresh()} flash={flash} go={path => { setAssociating(false); go(path) }} />}
+    {importing && <GuestImportModal event={event} onClose={() => setImporting(false)} onImported={(imported, selected) => {
+      setImporting(false); setPage(0); setFilter(''); refresh()
+      flash(imported === selected ? `${imported} invité(s) importé(s) · aucun envoi` : `${imported} invité(s) importé(s) sur ${selected} : certaines lignes ne sont plus importables.`)
+    }} />}
     {sending && <SendModal event={event} guest={sending} onClose={() => setSending(null)} onSent={message => { setSending(null); flash(message); refresh() }} />}
     {removing && <RemoveModal event={event} guest={removing} onClose={() => setRemoving(null)} onRemoved={() => { setRemoving(null); flash('Invité retiré de l’événement'); refresh() }} />}
   </div>
@@ -184,7 +193,7 @@ function AssociateModal({ event, onClose, onAssociated, flash, go }: { event: { 
           </div>)}
       </div>
       {total > LIMIT && <p className="description" style={{ padding: 0 }}>{LIMIT} premiers résultats sur {total} : affinez la recherche pour trouver un invité précis.</p>}
-      <div className="form-actions"><Button kind="secondary" onClick={() => go('/invites')}><UserPlus size={15} />Créer un invité</Button><Button onClick={onClose}>Terminer</Button></div>
+      <div className="form-actions"><Button kind="secondary" onClick={() => go('/invites/repertoire')}><UserPlus size={15} />Ouvrir le répertoire</Button><Button onClick={onClose}>Terminer</Button></div>
     </div>
   </Modal>
 }

@@ -2,7 +2,7 @@ import LoginPage from './LoginPage'
 import BudgetReconciliation from './BudgetReconciliation'
 import axios from 'axios'
 import ProviderContractForm from './ProviderContractForm'
-import InvitesPage from './pages/InvitesPage'
+import GuestsWorkspace from './pages/GuestsWorkspace'
 import EventGuestsTab from './components/EventGuestsTab'
 import EventOverviewSummary from './components/EventOverviewSummary'
 import EventPicker from './components/EventPicker'
@@ -202,7 +202,9 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
         {path === '/prestataires' && <PrestatairesPage tabs={providerTabs} prestataires={prestataires} loading={prestatairesLoading} loadError={prestatairesError} onCreated={provider => setPrestataires(current => [...current, provider])} flash={flash} />}
         {path === '/prestataires/categories' && <PrestataireCategoriesPage tabs={providerTabs} prestataires={prestataires} loading={prestatairesLoading} loadError={prestatairesError} />}
         {path === '/prestataires/utilisations' && <PrestataireUtilisationsPage tabs={providerTabs} />}
-        {path === '/invites' && <InvitesPage flash={flash} go={go} />}
+        {(path === '/invites' || path === '/invites/repertoire') && <GuestsWorkspace
+          events={events} loading={eventsLoading} loadError={eventsError}
+          directory={path === '/invites/repertoire'} flash={flash} go={go} />}
         {path === '/parametres' && <SettingsPage flash={flash} />}
       </div>
     </main>
@@ -228,7 +230,7 @@ function Dashboard({ events, expenses, go }: { events: EventItem[]; expenses: Ex
       <section className="card span-2"><CardHead title="Événements à venir" subtitle="Vos prochains rendez-vous" action="Voir tous" onClick={() => go('/evenements')} /><div className="event-list">{events.slice(0, 3).map(e => <button key={e.id} onClick={() => go(`/evenements/${e.id}`)} className="event-row"><div className="date-tile"><strong>{new Date(e.date).getDate()}</strong><span>{new Date(e.date).toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span></div><div className="grow"><strong>{e.title}</strong><span><MapPin size={14} />{e.location}</span></div><Badge tone={eventStatusTone(e.status)}>{eventStatusLabel(e.status)}</Badge><ChevronRight size={18} /></button>)}</div></section>
       <section className="card activity"><CardHead title="Activité récente" subtitle="Dernières mises à jour" /><Timeline /></section>
       <section className="card span-2 chart-card"><CardHead title="Répartition des budgets" subtitle="Budget alloué et dépenses par événement" /><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart} barGap={6}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8eaf0" /><XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={12} /><YAxis axisLine={false} tickLine={false} fontSize={11} /><Tooltip formatter={(v) => money(Number(v))} /><Bar dataKey="budget" fill="#dfe4ff" radius={[5, 5, 0, 0]} /><Bar dataKey="dépenses" fill="#5266df" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div><div className="legend"><span><i className="budget-dot" />Budget alloué</span><span><i className="spent-dot" />Dépenses</span></div></section>
-      <section className="card quick"><CardHead title="Actions rapides" subtitle="Accès directs" /><div className="quick-grid">{[[CalendarDays, 'Créer un événement', '/evenements'], [Building2, 'Réserver une salle', '/salles'], [ContactRound, 'Ajouter un prestataire', '/prestataires'], [Users, 'Ajouter un invité', '/invites'], [WalletCards, 'Créer un budget', '/budgets']].map(([Icon, label, url]: any) => <button key={label} onClick={() => go(url)}><Icon size={18} /><span>{label}</span><Plus size={15} /></button>)}</div></section>
+      <section className="card quick"><CardHead title="Actions rapides" subtitle="Accès directs" /><div className="quick-grid">{[[CalendarDays, 'Créer un événement', '/evenements'], [Building2, 'Réserver une salle', '/salles'], [ContactRound, 'Ajouter un prestataire', '/prestataires'], [Users, 'Ajouter un invité', '/invites/repertoire'], [WalletCards, 'Créer un budget', '/budgets']].map(([Icon, label, url]: any) => <button key={label} onClick={() => go(url)}><Icon size={18} /><span>{label}</span><Plus size={15} /></button>)}</div></section>
     </div>
   </>
 }
@@ -408,7 +410,7 @@ function EventDetail({ event, loading, setEvents, go, flash }: any) {
     {tab === 'Budget' && <BudgetDetail event={event} flash={flash} go={go} />}
     {tab === 'Salles' && <ReservationsEventPage event={event} flash={flash} />}
     {tab === 'Prestataires' && <EventPrestataires key={event.id} event={event} go={go} onBudget={() => setTab('Budget')} />}
-    {tab === 'Invités' && <EventGuestsTab event={event} flash={flash} go={go} />}
+    {tab === 'Invités' && <EventGuestsTab key={event.id} event={event} flash={flash} go={go} />}
     {editing && <Modal title="Modifier l’événement" onClose={() => setEditing(false)}><form onSubmit={update} className="form-grid"><label className="full">Titre<input name="title" maxLength={200} defaultValue={event.title} required /></label><label className="full">Lieu<input name="location" maxLength={255} defaultValue={event.location === 'Non défini' ? '' : event.location} /></label><label>Date et heure de début<input name="date" type="datetime-local" defaultValue={toLocalDateTime(event.date)} required /></label><label>Date et heure de fin<input name="end" type="datetime-local" defaultValue={toLocalDateTime(event.end)} required /></label><label className="full">Description<textarea name="description" defaultValue={event.description} /></label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="danger" onClick={() => void remove()}>Supprimer</Button><Button kind="secondary" onClick={() => setEditing(false)}>Annuler</Button><Button type="submit">{saving ? 'Enregistrement...' : 'Enregistrer'}</Button></div></form></Modal>}
   </>
 }

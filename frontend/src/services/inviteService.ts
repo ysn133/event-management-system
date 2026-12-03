@@ -24,6 +24,15 @@ const inviteApi = axios.create({
   },
 })
 
+export type GuestImportPreview = {
+  lignes: {
+    ligne: number; nom: string; email: string | null; telephone: string | null
+    statut: 'NOUVEAU' | 'REUTILISE' | 'IGNORE' | 'INVALIDE'; message: string
+  }[]
+  places_restantes: number | null
+  importes: number
+}
+
 // Ajoute le jeton JWT de la session (le module le retransmet au service Événements).
 secureApi(inviteApi)
 
@@ -68,6 +77,13 @@ const inviteService = {
 
   associate: async (eventId: number, inviteId: number): Promise<Invitation> => {
     const response = await inviteApi.post<Invitation>(`/evenements/${eventId}/invites/${inviteId}`)
+    return response.data
+  },
+
+  importGuests: async (eventId: number, csv: string, lines?: number[]): Promise<GuestImportPreview> => {
+    const response = await inviteApi.post<GuestImportPreview>(`/evenements/${eventId}/invites/import`, {
+      csv, confirmer: lines !== undefined, lignes: lines,
+    })
     return response.data
   },
 

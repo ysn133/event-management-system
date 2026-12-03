@@ -1,11 +1,9 @@
-// Page « Invités » (/invites) : répertoire des invités, relié au service Invités (port 5003).
-// Les invités d'UN événement (association, envoi, réponses, statistiques) sont gérés dans l'onglet
-// « Invités » du détail d'un événement (components/EventGuestsTab.tsx).
+// Répertoire commun des invités, accessible depuis /invites/repertoire.
 import { FormEvent, useEffect, useState } from 'react'
 import { CalendarDays, ChevronRight, Eye, Mail, MapPin, Pencil, Phone, Plus, Search, Trash2, Users } from 'lucide-react'
 import inviteService, { getInviteErrorMessage } from '../services/inviteService'
 import type { EvenementAssocie, Invite, InviteForm } from '../types/invite'
-import { Badge, Button, DeleteModal, EmptyAction, Modal, PageIntro } from '../components/ui'
+import { Badge, Button, DeleteModal, EmptyAction, Modal } from '../components/ui'
 import { buildInviteSearch, inviteRef, invitationStatusLabel, invitationStatusTone, normalizeOptional, prettyDate } from '../utils/invites'
 import '../styles/invites.css'
 
@@ -51,10 +49,10 @@ export default function InvitesPage({ flash, go }: Props) {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return <div className="guests-scope">
-    <PageIntro eyebrow="Répertoire" title="Invités" text="Gérez les participants et leurs invitations." action="Ajouter un invité" onClick={() => setFormFor('new')} />
     <section className="card table-card">
       <div className="toolbar">
         <label className="search-box"><Search size={17} /><input value={search} onChange={e => { setSearch(e.target.value); setPage(0) }} placeholder="Rechercher par nom, e-mail ou téléphone..." aria-label="Rechercher un invité" /></label>
+        <Button onClick={() => setFormFor('new')}><Plus size={16} />Ajouter un invité</Button>
       </div>
       {loading && items.length === 0 ? <p className="description">Chargement des invités...</p>
         : error && items.length === 0 ? <div className="empty"><h3>Erreur de chargement</h3><p>{error}</p><Button onClick={refresh}>Réessayer</Button></div>
