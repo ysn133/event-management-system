@@ -3,6 +3,7 @@ import BudgetReconciliation from './BudgetReconciliation'
 import axios from 'axios'
 import ProviderContractForm from './ProviderContractForm'
 import GuestsWorkspace from './pages/GuestsWorkspace'
+import PlannerPage from './pages/PlannerPage'
 import EventGuestsTab from './components/EventGuestsTab'
 import EventOverviewSummary from './components/EventOverviewSummary'
 import EventPicker from './components/EventPicker'
@@ -17,7 +18,7 @@ import {
   AlertTriangle, BarChart3, Bell, Building2, CalendarDays, Check, ChevronDown, ChevronRight,
   CircleDollarSign, Clock3, ContactRound, CreditCard, FileText, LayoutDashboard,
   Download, Eye, Filter, GripVertical, Info, Layers3, MapPin, Menu, MessageSquare, MoreHorizontal,
-  PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, ShieldCheck, Trash2,
+  PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, ShieldCheck, Sparkles, Trash2,
   TrendingUp, Users, UtensilsCrossed, WalletCards, X,
 } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -46,7 +47,7 @@ const initialExpenses: Expense[] = [
 const nav = [
   ['Tableau de bord', '/', LayoutDashboard], ['Événements', '/evenements', CalendarDays],
   ['Salles', '/salles', Building2], ['Prestataires', '/prestataires', ContactRound],
-  ['Invités', '/invites', Users], ['Budgets', '/budgets', WalletCards], ['Paramètres', '/parametres', Settings],
+  ['Invités', '/invites', Users], ['Budgets', '/budgets', WalletCards], ['Assistant IA', '/assistant', Sparkles], ['Paramètres', '/parametres', Settings],
 ] as const
 // const rooms = [
 //   ['Palais des Congrès', 'Agadir', '1 200', '18 000 MAD', 'Disponible'],
@@ -140,17 +141,33 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
   const [notice, setNotice] = useState('')
   const [events, setEvents] = useState<EventItem[]>([])
   const [eventsLoading, setEventsLoading] = useState(true)
+  const [detailLoading, setDetailLoading] = useState(false)
   const [eventsError, setEventsError] = useState('')
   const [prestataires, setPrestataires] = useState<Prestataire[]>([])
   const [prestatairesLoading, setPrestatairesLoading] = useState(true)
   const [prestatairesError, setPrestatairesError] = useState('')
   const [expenses] = useState<Expense[]>(() => JSON.parse(localStorage.getItem('ef-expenses') || 'null') || initialExpenses)
+  const detailId = Number(/^\/evenements\/(\d+)$/.exec(path)?.[1] ?? 0)
+  const detailEvent = events.find(event => event.id === detailId)
 
   useEffect(() => {
     const syncPath = () => setPath(location.pathname)
     window.addEventListener('popstate', syncPath)
     return () => window.removeEventListener('popstate', syncPath)
   }, [])
+
+  useEffect(() => {
+    if (!detailId || detailEvent || eventsLoading) return
+    let active = true
+    setDetailLoading(true)
+    void evenementService.getById(detailId)
+      .then(found => {
+        if (active) setEvents(items => items.some(item => item.id === found.id) ? items : [...items, mapEvenement(found)])
+      })
+      .catch(() => { /* The detail view handles missing or inaccessible events. */ })
+      .finally(() => { if (active) setDetailLoading(false) })
+    return () => { active = false; setDetailLoading(false) }
+  }, [detailId, detailEvent, eventsLoading])
 
   useEffect(() => {
     let active = true
@@ -196,7 +213,7 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
       <div className="content">
         {path === '/' && <Dashboard events={events} expenses={expenses} go={go} />}
         {path === '/evenements' && <EventsPage setEvents={setEvents} go={go} flash={flash} />}
-        {path.startsWith('/evenements/') && <EventDetail event={events.find(e => e.id === Number(path.split('/')[2]))} loading={eventsLoading} setEvents={setEvents} go={go} flash={flash} />}
+        {path.startsWith('/evenements/') && <EventDetail key={detailId} event={detailEvent} loading={eventsLoading || detailLoading} setEvents={setEvents} go={go} flash={flash} />}
         {path === '/budgets' && <BudgetPage events={events} loading={eventsLoading} loadError={eventsError} flash={flash} go={go} />}
         {path === '/budgets/depenses' && <ExpenseManagementPage events={events} flash={flash} />}
         {path === '/salles' && <SallesPage flash={flash} />}
@@ -207,6 +224,7 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
           events={events} loading={eventsLoading} loadError={eventsError}
           directory={path === '/invites/repertoire'} flash={flash} go={go} />}
         {path === '/parametres' && <SettingsPage flash={flash} />}
+        {path === '/assistant' && <PlannerPage go={go} />}
       </div>
     </main>
     {notice && <div className="toast"><Check size={18} />{notice}</div>}

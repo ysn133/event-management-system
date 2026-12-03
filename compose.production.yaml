@@ -104,6 +104,15 @@ services:
       <<: *java
       PORT: "5001"
       ORGANIZERS_VALIDATION_MODE: local
+      PLANNER_EVENT_URL: http://evenement-service:5001
+      PLANNER_BUDGET_URL: http://budget-service:5004
+      PLANNER_ROOMS_URL: http://salles-service:5242
+      PLANNER_PROVIDERS_URL: http://prestataires-service:5002
+      PLANNER_ORGANIZER_ID: ${PLANNER_ORGANIZER_ID:-1}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPSEEK_PLANNER_MODEL: ${DEEPSEEK_PLANNER_MODEL:-deepseek-flash}
+      OPENAI_PLANNER_MODEL: ${OPENAI_PLANNER_MODEL:-gpt-5.4-mini}
     healthcheck:
       test: [CMD, curl, -fsS, http://localhost:5001/actuator/health]
       interval: 10s

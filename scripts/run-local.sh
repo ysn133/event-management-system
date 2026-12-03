@@ -236,6 +236,9 @@ fi
 export ROOM_BUDGET_SERVICE_KEY="${ROOM_BUDGET_SERVICE_KEY:-$(cat "$PROJECT_DIR/.local/room-budget-key")}"
 export BOOTSTRAP_USER_EMAIL="${BOOTSTRAP_USER_EMAIL:-admin@eventflow.local}"
 export BOOTSTRAP_USER_PASSWORD="${BOOTSTRAP_USER_PASSWORD:-EventFlow-dev-2026!}"
+PLANNER_DEEPSEEK_KEY_VALUE="${DEEPSEEK_API_KEY:-}"
+PLANNER_OPENAI_KEY_VALUE="${OPENAI_API_KEY:-}"
+unset DEEPSEEK_API_KEY OPENAI_API_KEY
 
 printf 'Starting PostgreSQL...\n'
 "${COMPOSE[@]}" -f "$PROJECT_DIR/compose.yaml" up -d postgres
@@ -288,6 +291,7 @@ AUTH_PID=$!
 printf 'Starting Event service on http://localhost:5001...\n'
 (
   cd "$PROJECT_DIR/services/evenement-service"
+  export DEEPSEEK_API_KEY="$PLANNER_DEEPSEEK_KEY_VALUE" OPENAI_API_KEY="$PLANNER_OPENAI_KEY_VALUE"
   env \
     JAVA_HOME="$JAVA_HOME_VALUE" \
     PATH="$JAVA_HOME_VALUE/bin:$PATH" \
