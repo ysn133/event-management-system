@@ -4,6 +4,8 @@ import axios from 'axios'
 import ProviderContractForm from './ProviderContractForm'
 import InvitesPage from './pages/InvitesPage'
 import EventGuestsTab from './components/EventGuestsTab'
+import EventOverviewSummary from './components/EventOverviewSummary'
+import './event-lifecycle.css'
 import { getSession, clearSession, type AuthUser } from './services/authService'
 import { createPortal } from 'react-dom'
 import { FormEvent, ReactNode, useEffect, useState } from 'react'
@@ -60,6 +62,7 @@ const nextEventStatuses = (status: EvenementStatut): EvenementStatut[] => ({
   ANNULE: [],
 } satisfies Record<EvenementStatut, EvenementStatut[]>)[status]
 const expenseStatuses: DepenseStatut[] = ['PREVUE', 'EN_ATTENTE', 'PAYEE', 'ANNULEE']
+const eventLifecycle = ['PLANIFIE', 'CONFIRME', 'EN_COURS', 'TERMINE'] as const
 const expenseStatusLabel = (status: DepenseStatut) => ({ PREVUE: 'Prévue', EN_ATTENTE: 'En attente', PAYEE: 'Payée', ANNULEE: 'Annulée' }[status])
 const expenseStatusTone = (status: DepenseStatut) => ({ PREVUE: 'blue', EN_ATTENTE: 'orange', PAYEE: 'green', ANNULEE: 'gray' }[status])
 const budgetAlertLabel = (level: BudgetAlertLevel) => ({ NORMAL: 'Situation normale', ATTENTION: 'Seuil de vigilance', LIMITE_ATTEINTE: 'Limite atteinte', DEPASSE: 'Budget dépassé' }[level])
@@ -394,12 +397,60 @@ function EventDetail({ event, loading, setEvents, go, flash }: any) {
   const allowedStatuses = nextEventStatuses(event.status)
   return <><button className="back-link" onClick={() => go('/evenements')}>← Retour aux événements</button>{error && <div className="warning">{error}</div>}<section className="event-hero"><div><div className="hero-badges"><Badge>{event.type}</Badge><Badge tone={eventStatusTone(event.status)}>{eventStatusLabel(event.status)}</Badge></div><h2>{event.title}</h2><p><CalendarDays size={16} />{prettyDate(event.date)} au {prettyDate(event.end)} <span /> <MapPin size={16} />{event.location}</p></div>{allowedStatuses.length > 0 && <div className="hero-badges"><select aria-label="Modifier le statut" value="" disabled={changingStatus} onChange={e => e.target.value && void changeStatus(e.target.value as EvenementStatut)}><option value="">Changer le statut…</option>{allowedStatuses.map(status => <option value={status} key={status}>{eventStatusLabel(status)}</option>)}</select><Button kind="secondary" onClick={() => setEditing(true)}>Modifier l’événement</Button></div>}</section>
     <div className="tabs">{['Vue d’ensemble', 'Salles', 'Prestataires', 'Invités', 'Budget'].map(t => <button className={tab === t ? 'active' : ''} onClick={() => setTab(t)} key={t}>{t}</button>)}</div>
-    {tab === 'Vue d’ensemble' && <div className="detail-grid"><section className="card"><CardHead title="À propos" subtitle="Informations générales" /><p className="description">{event.description || 'Aucune description fournie.'}</p><div className="info-grid"><div><span>Statut</span><strong>{eventStatusLabel(event.status)}</strong></div><div><span>Lieu</span><strong>{event.location}</strong></div><div><span>Date de début</span><strong>{prettyDate(event.date)}</strong></div><div><span>Date de fin</span><strong>{prettyDate(event.end)}</strong></div></div></section><section className="card"><CardHead title="Progression" subtitle="Préparation de l’événement" /><div className="progress-big"><div><strong>68 %</strong><span>Progression globale</span></div><div className="progress"><i style={{ width: '68%' }} /></div></div>{[['Salle réservée', true], ['Prestataires confirmés', true], ['Invitations envoyées', true], ['Budget finalisé', false]].map(([l, c]: any) => <div className="check-row" key={l}><span className={c ? 'done' : ''}>{c && <Check size={13} />}</span>{l}</div>)}</section></div>}
+    {tab === 'Vue d’ensemble' && <>
+      <EventOverviewSummary key={event.id} eventId={event.id} onOpen={setTab} />
+      <EventOverview event={event} allowedStatuses={allowedStatuses} />
+    </>}
     {tab === 'Budget' && <BudgetDetail event={event} flash={flash} go={go} />}
     {tab === 'Salles' && <ReservationsEventPage event={event} flash={flash} />}
     {tab === 'Prestataires' && <EventPrestataires key={event.id} event={event} go={go} onBudget={() => setTab('Budget')} />}
     {tab === 'Invités' && <EventGuestsTab event={event} flash={flash} go={go} />}
-    {editing && <Modal title="Modifier l’événement" onClose={() => setEditing(false)}><form onSubmit={update} className="form-grid"><label className="full">Titre<input name="title" maxLength={200} defaultValue={event.title} required /></label><label className="full">Lieu<input name="location" maxLength={255} defaultValue={event.location === 'Non défini' ? '' : event.location} /></label><label>Date et heure de début<input name="date" type="datetime-local" defaultValue={toLocalDateTime(event.date)} required /></label><label>Date et heure de fin<input name="end" type="datetime-local" defaultValue={toLocalDateTime(event.end)} required /></label><label className="full">Description<textarea name="description" defaultValue={event.description} /></label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="danger" onClick={() => void remove()}>Supprimer</Button><Button kind="secondary" onClick={() => setEditing(false)}>Annuler</Button><Button type="submit">{saving ? 'Enregistrement...' : 'Enregistrer'}</Button></div></form></Modal>}</>
+    {editing && <Modal title="Modifier l’événement" onClose={() => setEditing(false)}><form onSubmit={update} className="form-grid"><label className="full">Titre<input name="title" maxLength={200} defaultValue={event.title} required /></label><label className="full">Lieu<input name="location" maxLength={255} defaultValue={event.location === 'Non défini' ? '' : event.location} /></label><label>Date et heure de début<input name="date" type="datetime-local" defaultValue={toLocalDateTime(event.date)} required /></label><label>Date et heure de fin<input name="end" type="datetime-local" defaultValue={toLocalDateTime(event.end)} required /></label><label className="full">Description<textarea name="description" defaultValue={event.description} /></label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="danger" onClick={() => void remove()}>Supprimer</Button><Button kind="secondary" onClick={() => setEditing(false)}>Annuler</Button><Button type="submit">{saving ? 'Enregistrement...' : 'Enregistrer'}</Button></div></form></Modal>}
+  </>
+}
+
+const overviewDateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
+
+function EventOverview({ event, allowedStatuses }: { event: EventItem; allowedStatuses: EvenementStatut[] }) {
+  return <div className="detail-grid event-overview-panels">
+    <section className="card event-overview-about">
+      <CardHead title="À propos" subtitle="Informations générales" />
+      <p className="description">{event.description?.trim() || 'Aucune description fournie.'}</p>
+      <div className="info-grid">
+        <div><span>Statut</span><strong>{eventStatusLabel(event.status)}</strong></div>
+        <div><span>Lieu</span><strong>{event.location}</strong></div>
+        <div><span>Date et heure de début</span><strong><time dateTime={event.date}>{overviewDateTime.format(new Date(event.date))}</time></strong></div>
+        <div><span>Date et heure de fin</span><strong><time dateTime={event.end}>{overviewDateTime.format(new Date(event.end))}</time></strong></div>
+      </div>
+    </section>
+    <EventLifecycle status={event.status} allowedStatuses={allowedStatuses} />
+  </div>
+}
+
+function EventLifecycle({ status, allowedStatuses }: { status: EvenementStatut; allowedStatuses: EvenementStatut[] }) {
+  const currentIndex = eventLifecycle.findIndex(step => step === status)
+  const nextStage = allowedStatuses.find(step => step !== 'ANNULE')
+
+  return <section className="card event-overview-status">
+    <CardHead title="Cycle de vie" subtitle="Statut enregistré de l’événement" />
+    {status === 'ANNULE' ? <div className="event-lifecycle">
+      <Badge tone="gray">Annulé</Badge>
+      <p>L’événement a été annulé. Aucun changement de statut n’est possible.</p>
+    </div> : <div className="event-lifecycle">
+      <ol aria-label="Étapes du cycle de vie">
+        {eventLifecycle.map((step, index) => <li key={step}
+          aria-current={index === currentIndex ? 'step' : undefined}
+          className={index === currentIndex ? 'current' : index < currentIndex ? 'past' : ''}>
+          <span className="event-lifecycle-marker" aria-hidden="true">{index < currentIndex ? <Check size={14} /> : index + 1}</span>
+          <span>{eventStatusLabel(step)}</span>
+          {index === currentIndex && <span className="event-lifecycle-caption">Étape actuelle</span>}
+        </li>)}
+      </ol>
+      <p className="event-overview-next">{nextStage
+        ? <><span>Transition possible</span><strong>{eventStatusLabel(nextStage)}</strong></>
+        : 'Le cycle de vie de cet événement est terminé.'}</p>
+    </div>}
+  </section>
 }
 
 function EventPrestataires({ event, go, onBudget }: { event: EventItem; go: (path: string) => void; onBudget: () => void }) {

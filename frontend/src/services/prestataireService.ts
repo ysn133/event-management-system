@@ -45,6 +45,13 @@ const prestataireService = {
     const response = await prestataireApi.get<UtilisationPrestataire[]>('/prestataires/utilisations')
     return response.data
   },
+
+  listContractsByEvent: async (eventId: number): Promise<Pick<UtilisationPrestataire, 'id' | 'statut'>[]> => {
+    const response = await prestataireApi.get<Pick<UtilisationPrestataire, 'id' | 'statut'>[]>(
+      `/contrats-prestataire/evenement/${eventId}`,
+    )
+    return response.data
+  },
 }
 
 export const getPrestataireErrorMessage = (error: unknown): string => {
