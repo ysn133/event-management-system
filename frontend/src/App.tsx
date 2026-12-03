@@ -5,6 +5,8 @@ import ProviderContractForm from './ProviderContractForm'
 import InvitesPage from './pages/InvitesPage'
 import EventGuestsTab from './components/EventGuestsTab'
 import EventOverviewSummary from './components/EventOverviewSummary'
+import EventPicker from './components/EventPicker'
+import ExpenseFilterPanel from './components/ExpenseFilterPanel'
 import './event-lifecycle.css'
 import { getSession, clearSession, type AuthUser } from './services/authService'
 import { createPortal } from 'react-dom'
@@ -64,6 +66,7 @@ const nextEventStatuses = (status: EvenementStatut): EvenementStatut[] => ({
 const expenseStatuses: DepenseStatut[] = ['PREVUE', 'EN_ATTENTE', 'PAYEE', 'ANNULEE']
 const eventLifecycle = ['PLANIFIE', 'CONFIRME', 'EN_COURS', 'TERMINE'] as const
 const expenseStatusLabel = (status: DepenseStatut) => ({ PREVUE: 'Prévue', EN_ATTENTE: 'En attente', PAYEE: 'Payée', ANNULEE: 'Annulée' }[status])
+const expenseFilterStatuses = expenseStatuses.map(value => ({ value, label: expenseStatusLabel(value) }))
 const expenseStatusTone = (status: DepenseStatut) => ({ PREVUE: 'blue', EN_ATTENTE: 'orange', PAYEE: 'green', ANNULEE: 'gray' }[status])
 const budgetAlertLabel = (level: BudgetAlertLevel) => ({ NORMAL: 'Situation normale', ATTENTION: 'Seuil de vigilance', LIMITE_ATTEINTE: 'Limite atteinte', DEPASSE: 'Budget dépassé' }[level])
 const budgetAlertTone = (level: BudgetAlertLevel) => level === 'NORMAL' ? 'green' : level === 'ATTENTION' ? 'orange' : 'rose'
@@ -192,7 +195,7 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
         {path === '/' && <Dashboard events={events} expenses={expenses} go={go} />}
         {path === '/evenements' && <EventsPage setEvents={setEvents} go={go} flash={flash} />}
         {path.startsWith('/evenements/') && <EventDetail event={events.find(e => e.id === Number(path.split('/')[2]))} loading={eventsLoading} setEvents={setEvents} go={go} flash={flash} />}
-        {path === '/budgets' && <BudgetPage events={events} flash={flash} go={go} />}
+        {path === '/budgets' && <BudgetPage events={events} loading={eventsLoading} loadError={eventsError} flash={flash} go={go} />}
         {path === '/budgets/depenses' && <ExpenseManagementPage events={events} flash={flash} />}
         {path === '/salles' && <SallesPage flash={flash} />}
         {path === '/prestataires' && <PrestatairesPage tabs={providerTabs} prestataires={prestataires} loading={prestatairesLoading} loadError={prestatairesError} onCreated={provider => setPrestataires(current => [...current, provider])} flash={flash} />}
@@ -565,14 +568,15 @@ function EventPrestataires({ event, go, onBudget }: { event: EventItem; go: (pat
     {formOpen && budget && report && <ProviderContractForm key={requestId} providers={providers} eventTitle={event.title} eventDate={event.date} budget={budget} report={report} editing={editing} committedAmount={expenses.filter(item => item.contratPrestataireId === editing?.id && ['EN_ATTENTE', 'PAYEE'].includes(item.statut)).reduce((sum, item) => sum + item.montant, 0)} busy={busy} error={formError} onClose={() => { if (!busy) setFormOpen(false) }} onSave={(providerId, payload) => void save(providerId, payload)} />}
   </div>
 }
-function BudgetPage({ events, flash, go }: { events: EventItem[]; flash: (message: string) => void; go: (path: string) => void }) {
-  const [selected, setSelected] = useState(events[0]?.id ?? 0)
-  useEffect(() => {
-    if (events.length && !events.some(event => event.id === selected)) setSelected(events[0].id)
-  }, [events, selected])
-  const event = events.find((e: EventItem) => e.id === Number(selected))
+function BudgetPage({ events, loading, loadError, flash, go }: { events: EventItem[]; loading: boolean; loadError: string; flash: (message: string) => void; go: (path: string) => void }) {
+  const [selected, setSelected] = useState<EventItem | null>(null)
+  const event = selected ?? events[0]
   return <><PageIntro eyebrow="Finances" title="Budgets" text="Contrôlez les budgets et les dépenses de chaque événement." />
-    {event ? <><label className="event-select">Événement sélectionné<select value={selected} onChange={e => setSelected(Number(e.target.value))}>{events.map((item: EventItem) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label><BudgetDetail event={event} flash={flash} go={go} /></> : <section className="card"><EmptyAction icon={CalendarDays} title="Aucun événement" text="Créez un événement avant de lui attribuer un budget." action="Créer un événement" onClick={() => go('/evenements')} /></section>}
+    <EventPicker selectedId={event?.id} selectedTitle={event?.title} onPick={picked => setSelected(mapEvenement(picked))} />
+    {event ? <BudgetDetail key={event.id} event={event} flash={flash} go={go} />
+      : loading ? <p role="status">Chargement des événements…</p>
+      : loadError ? <p className="warning" role="alert">{loadError}</p>
+      : <section className="card"><EmptyAction icon={CalendarDays} title="Aucun événement" text="Créez un événement avant de lui attribuer un budget." action="Créer un événement" onClick={() => go('/evenements')} /></section>}
   </>
 }
 
@@ -862,19 +866,8 @@ function BudgetDetail({ event, flash, go }: { event: EventItem; flash: (message:
     }
   }
 
-  const filterExpenses = async (ev: FormEvent<HTMLFormElement>) => {
-    ev.preventDefault()
+  const filterExpenses = async (filters: DepenseFilters) => {
     if (!budget) return
-    const form = new FormData(ev.currentTarget)
-    const value = (name: string) => String(form.get(name) || '').trim()
-    const filters: DepenseFilters = {
-      categorie: value('categorie') || undefined,
-      statut: (value('statut') || undefined) as DepenseStatut | undefined,
-      dateDebut: value('dateDebut') || undefined,
-      dateFin: value('dateFin') || undefined,
-      montantMin: value('montantMin') ? Number(value('montantMin')) : undefined,
-      montantMax: value('montantMax') ? Number(value('montantMax')) : undefined,
-    }
     setExpenseFilters(filters)
     setError('')
     try {
@@ -944,14 +937,14 @@ function BudgetDetail({ event, flash, go }: { event: EventItem; flash: (message:
 
   return <div className="budget-stack">{error && <div className="warning">{error}</div>}{closed && <div className="budget-alert">Ce budget est clôturé. Les consultations restent disponibles, mais aucune modification n’est autorisée.</div>}<div className="finance-kpis"><Kpi label="Budget total" value={money(budget.montantTotal)} note={closed ? 'Budget clôturé' : 'Montant alloué'} icon={WalletCards} tone="indigo" /><Kpi label="Montant consommé" value={money(activeTotal)} note={`${statistics?.nombreDepenses ?? list.length} dépenses actives`} icon={BarChart3} tone="purple" /><Kpi label="Solde restant" value={money(balance)} note={balance < 0 ? 'Dépassement à surveiller' : 'Disponible'} icon={CircleDollarSign} tone={balance < 0 ? 'rose' : 'green'} /><Kpi label="Taux de consommation" value={`${formattedPct} %`} note={budgetAlertLabel(alertLevel)} icon={TrendingUp} tone={budgetAlertTone(alertLevel)} /><Kpi label="Dépenses en attente" value={money(pendingAmount)} note={`${pendingExpenses.length} à valider`} icon={Clock3} tone="orange" /><Kpi label="Alertes" value={String(alerts.length)} note={alerts.length ? 'Votre attention est requise' : 'Aucune alerte active'} icon={AlertTriangle} tone={alerts.length ? 'rose' : 'green'} /></div>
     <section className="card consumption"><div className="card-head"><div><h3>Engagement du budget</h3><p>{money(totalEngage)} engagés sur {money(budget.montantTotal)}</p></div><div className="hero-badges">{!closed && <Button kind="secondary" onClick={() => setEditBudget(true)}>Modifier le budget</Button>}<Button kind={closed ? 'primary' : 'secondary'} onClick={() => void changeBudgetAvailability()}>{saving ? 'Enregistrement…' : closed ? 'Rouvrir le budget' : 'Clôturer le budget'}</Button></div></div><div className="progress"><i className={alertLevel === 'DEPASSE' ? 'over' : ''} style={{ width: `${Math.min(pct, 100)}%` }} /></div><div className="progress-labels"><span>0 MAD</span><strong>{formattedPct} % engagé</strong><span>{money(budget.montantTotal)}</span></div>{alertLevel === 'ATTENTION' && <div className="budget-alert">Attention : plus de 80 % du budget est maintenant engagé.</div>}{alertLevel === 'LIMITE_ATTEINTE' && <div className="budget-alert">La totalité du budget est engagée. Toute nouvelle dépense provoquera un dépassement.</div>}{alertLevel === 'DEPASSE' && <div className="warning">Le budget est dépassé de {money(Math.abs(balance))}. Vérifiez les dépenses engagées.</div>}</section>
-    <div className={`budget-tools ${showFilters ? 'filters-open' : ''}`}>
+    <div className="budget-tools">
       <Button kind="secondary" onClick={() => go(`/budgets/depenses?event=${event.id}`)}><BarChart3 size={16} />Explorer les dépenses</Button>
-      <Button kind="secondary" onClick={() => setShowFilters(value => !value)}><Filter size={16} />Filtrer</Button>
+      <button type="button" className="btn btn-secondary" aria-expanded={showFilters} aria-controls="budget-expense-filters" onClick={() => setShowFilters(value => !value)}><Filter size={16} />{showFilters ? 'Masquer les filtres' : 'Filtrer les dépenses'}</button>
       <Button kind="secondary" onClick={exportExpenses}><Download size={16} />Exporter</Button>
       {!closed && <Button onClick={() => setModal(true)}><Plus size={16} />Ajouter une dépense</Button>}
     </div>
     <BudgetReconciliation budgetId={budget.id} closed={closed} refreshKey={JSON.stringify(list)} onChanged={() => loadDetails(budget)} />
-    <div className="budget-grid"><section className="card expense-card"><div className="card-head"><div><h3>Dépenses ({list.length})</h3><p>Les réservations de salle sont synchronisées automatiquement.</p></div></div><form className="expense-filters" onSubmit={filterExpenses}><input name="categorie" defaultValue={expenseFilters.categorie} placeholder="Catégorie" /><select name="statut" defaultValue={expenseFilters.statut || ''}><option value="">Tous les statuts</option>{expenseStatuses.map(status => <option value={status} key={status}>{expenseStatusLabel(status)}</option>)}</select><input name="dateDebut" type="date" defaultValue={expenseFilters.dateDebut} aria-label="Date minimale" /><input name="dateFin" type="date" defaultValue={expenseFilters.dateFin} aria-label="Date maximale" /><input name="montantMin" type="number" min="0" step="0.01" defaultValue={expenseFilters.montantMin} placeholder="Montant min." /><input name="montantMax" type="number" min="0" step="0.01" defaultValue={expenseFilters.montantMax} placeholder="Montant max." /><Button type="submit">Appliquer</Button><Button kind="secondary" onClick={() => void clearExpenseFilters()}>Effacer</Button></form>{list.length ? <div className="table-scroll"><table><thead><tr><th>Description</th><th>Catégorie</th><th>Montant</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{list.map((item: ApiDepense) => <tr key={item.id} className="expense-row" onClick={click => { if (!(click.target as HTMLElement).closest('button, select, input, a')) setViewingExpense(item) }}><td><button className="expense-link" onClick={() => setViewingExpense(item)}>{item.description}</button></td><td><Badge tone="gray">{item.categorie}</Badge></td><td><strong>{money(item.montant)}</strong></td><td>{prettyDate(item.dateDepense)}</td><td><select className={`expense-status expense-status-${expenseStatusTone(item.statut)}`} value={item.statut} disabled={item.statut === 'PAYEE' || closed || updatingExpenseId === item.id || Boolean((item.reservationSalleId || item.contratPrestataireId) && (item.statut !== 'EN_ATTENTE' || item.sourceCancelled || item.sourceMissing))} aria-label={`Statut de ${item.description}`} onChange={event => void changeExpenseStatus(item.id, event.target.value as DepenseStatut)}>{expenseStatuses.filter(status => !item.reservationSalleId && !item.contratPrestataireId || status === item.statut || status === 'PAYEE').map(status => <option value={status} key={status}>{expenseStatusLabel(status)}</option>)}</select>{item.sourceCancelled && <small>Source annulée · coût payé conservé</small>}{item.sourceMissing && <small>Source absente · à vérifier</small>}</td><td><div className="row-actions"><button className="icon-btn" aria-label={`Voir ${item.description}`} onClick={() => setViewingExpense(item)}><Eye size={15} /></button>{!closed && item.statut !== 'PAYEE' && !item.reservationSalleId && !item.contratPrestataireId && <button className="icon-btn" aria-label={`Modifier ${item.description}`} onClick={() => setEditingExpense(item)}><Pencil size={15} /></button>}{!closed && item.statut !== 'PAYEE' && !item.reservationSalleId && !item.contratPrestataireId && <button className="icon-btn danger" aria-label={`Supprimer ${item.description}`} onClick={() => void remove(item.id)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table></div> : closed ? <p className="description">Aucune dépense enregistrée.</p> : <EmptyAction icon={CreditCard} title="Aucune dépense trouvée" text="Modifiez les filtres ou ajoutez une nouvelle dépense." action="Ajouter" onClick={() => setModal(true)} />}</section>
+    <div className="budget-grid"><section className="card expense-card"><div className="card-head"><div><h3>Dépenses ({list.length})</h3><p>Les réservations de salle sont synchronisées automatiquement.</p></div></div><ExpenseFilterPanel key={budget.id} id="budget-expense-filters" hidden={!showFilters} value={expenseFilters} statuses={expenseFilterStatuses} onApply={filterExpenses} onReset={clearExpenseFilters} />{list.length ? <div className="table-scroll"><table><thead><tr><th>Description</th><th>Catégorie</th><th>Montant</th><th>Date de dépense</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{list.map((item: ApiDepense) => <tr key={item.id} className="expense-row" onClick={click => { if (!(click.target as HTMLElement).closest('button, select, input, a')) setViewingExpense(item) }}><td><button className="expense-link" onClick={() => setViewingExpense(item)}>{item.description}</button></td><td><Badge tone="gray">{item.categorie}</Badge></td><td><strong>{money(item.montant)}</strong></td><td>{prettyDate(item.dateDepense)}</td><td><select className={`expense-status expense-status-${expenseStatusTone(item.statut)}`} value={item.statut} disabled={item.statut === 'PAYEE' || closed || updatingExpenseId === item.id || Boolean((item.reservationSalleId || item.contratPrestataireId) && (item.statut !== 'EN_ATTENTE' || item.sourceCancelled || item.sourceMissing))} aria-label={`Statut de ${item.description}`} onChange={event => void changeExpenseStatus(item.id, event.target.value as DepenseStatut)}>{expenseStatuses.filter(status => !item.reservationSalleId && !item.contratPrestataireId || status === item.statut || status === 'PAYEE').map(status => <option value={status} key={status}>{expenseStatusLabel(status)}</option>)}</select>{item.sourceCancelled && <small>Source annulée · coût payé conservé</small>}{item.sourceMissing && <small>Source absente · à vérifier</small>}</td><td><div className="row-actions"><button className="icon-btn" aria-label={`Voir ${item.description}`} onClick={() => setViewingExpense(item)}><Eye size={15} /></button>{!closed && item.statut !== 'PAYEE' && !item.reservationSalleId && !item.contratPrestataireId && <button className="icon-btn" aria-label={`Modifier ${item.description}`} onClick={() => setEditingExpense(item)}><Pencil size={15} /></button>}{!closed && item.statut !== 'PAYEE' && !item.reservationSalleId && !item.contratPrestataireId && <button className="icon-btn danger" aria-label={`Supprimer ${item.description}`} onClick={() => void remove(item.id)}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table></div> : closed ? <p className="description">Aucune dépense enregistrée.</p> : <EmptyAction icon={CreditCard} title="Aucune dépense trouvée" text="Modifiez les filtres ou ajoutez une nouvelle dépense." action="Ajouter" onClick={() => setModal(true)} />}</section>
       <section className="card donut"><CardHead title="Dépenses par catégorie" subtitle="Répartition des dépenses actives" /><div className="donut-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={cats} dataKey="value" innerRadius={56} outerRadius={78} paddingAngle={3}>{cats.map((_, i) => <Cell key={i} fill={['#5266df', '#8b5cf6', '#f59e0b', '#10b981', '#ef5a67'][i % 5]} />)}</Pie><Tooltip formatter={(value) => money(Number(value))} /></PieChart></ResponsiveContainer><div><strong>{money(activeTotal)}</strong><span>Total actif</span></div></div><div className="cat-list">{cats.map((category, i) => <div key={category.name}><span><i style={{ background: ['#5266df', '#8b5cf6', '#f59e0b', '#10b981', '#ef5a67'][i % 5]} } />{category.name} <small>{new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(category.percentage)} %</small></span><strong>{money(category.value)}</strong></div>)}</div></section>
       <section className="card monthly-card"><CardHead title="Évolution mensuelle" subtitle="Dépenses sur les six derniers mois actifs" /><div className="monthly-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={monthlyExpenses}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5" /><XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} /><YAxis axisLine={false} tickLine={false} fontSize={9} width={45} /><Tooltip formatter={(value) => money(Number(value))} /><Bar dataKey="montant" fill="#5967df" radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></div></section>
       <section className="card alerts-card"><CardHead title="Alertes et notifications" subtitle={`${alerts.length} alerte${alerts.length > 1 ? 's' : ''} active${alerts.length > 1 ? 's' : ''}`} />{alerts.length ? <div className="alerts-list">{alerts.map(alert => <div className={`alert-item alert-${alert.tone}`} key={alert.title}><span><AlertTriangle size={17} /></span><div><strong>{alert.title}</strong><p>{alert.text}</p></div><ChevronRight size={17} /></div>)}</div> : <div className="alerts-empty"><Check size={20} /><div><strong>Tout est sous contrôle</strong><p>Aucune alerte financière pour cet événement.</p></div></div>}</section>
@@ -960,12 +953,30 @@ function BudgetDetail({ event, flash, go }: { event: EventItem; flash: (message:
     {deletingExpense && <ExpenseDeleteModal expense={deletingExpense} deleting={saving} onClose={() => setDeletingExpense(null)} onConfirm={() => void remove(deletingExpense.id)} />}
     {modal && <ExpenseCreateModal budget={budget} event={event} engaged={totalEngage} saving={saving} error={error} onClose={() => setModal(false)} onSubmit={add} />}
     {editingExpense && <Modal title="Modifier la dépense" onClose={() => setEditingExpense(null)}><form onSubmit={updateExpense} className="form-grid"><label className="full">Description<input name="description" maxLength={255} defaultValue={editingExpense.description} required /></label><label>Catégorie<input name="category" maxLength={100} defaultValue={editingExpense.categorie} required /></label><label>Montant (MAD)<input name="amount" type="number" min="0.01" step="0.01" defaultValue={editingExpense.montant} required /></label><label>Date de dépense<input name="date" type="date" defaultValue={editingExpense.dateDepense} required /></label><label>Statut<select name="status" defaultValue={editingExpense.statut}>{expenseStatuses.map(status => <option value={status} key={status}>{expenseStatusLabel(status)}</option>)}</select></label><label className="full">Commentaire (facultatif)<textarea name="comment" maxLength={2000} defaultValue={editingExpense.commentaire || ''} /></label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="secondary" onClick={() => setEditingExpense(null)}>Annuler</Button><Button type="submit">{saving ? 'Enregistrement...' : 'Enregistrer'}</Button></div></form></Modal>}
-    {editBudget && <Modal title="Modifier le budget" onClose={() => setEditBudget(false)}><form onSubmit={update} className="form-grid"><label className="full">Montant total (MAD)<input name="budget" type="number" min="0.01" step="0.01" defaultValue={budget.montantTotal} required /></label><label className="full checkbox-line"><input name="allowOverspending" type="checkbox" defaultChecked={budget.depassementAutorise} />Autoriser le dépassement du budget</label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="secondary" onClick={() => setEditBudget(false)}>Annuler</Button><Button type="submit">{saving ? 'Enregistrement...' : 'Enregistrer'}</Button></div></form></Modal>}</div>
+    {editBudget && <Modal title="Modifier le budget" onClose={() => setEditBudget(false)}>
+      <form onSubmit={update} className="form-grid budget-edit-form">
+        <label className="full">Montant total (MAD)
+          <input name="budget" type="number" min="0.01" step="0.01" defaultValue={budget.montantTotal} required />
+        </label>
+        <label className="full budget-edit-option">
+          <input name="allowOverspending" type="checkbox" defaultChecked={budget.depassementAutorise} />
+          <span>Autoriser le dépassement du budget</span>
+        </label>
+        {error && <p className="full warning" role="alert">{error}</p>}
+        <div className="form-actions full">
+          <Button kind="secondary" onClick={() => setEditBudget(false)}>Annuler</Button>
+          <Button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</Button>
+        </div>
+      </form>
+    </Modal>}
+  </div>
 }
 
 function ExpenseManagementPage({ events, flash }: { events: EventItem[]; flash: (message: string) => void }) {
-  const requestedEvent = Number(new URLSearchParams(location.search).get('event'))
+  const requestedId = Number(new URLSearchParams(location.search).get('event'))
+  const requestedEvent = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : 0
   const [selected, setSelected] = useState(requestedEvent || events[0]?.id || 0)
+  const [linkedEvent, setLinkedEvent] = useState<EventItem | null>(null)
   const [budget, setBudget] = useState<Budget | null>(null)
   const [expenses, setExpenses] = useState<ApiDepense[]>([])
   const [report, setReport] = useState<BilanFinancier | null>(null)
@@ -980,11 +991,27 @@ function ExpenseManagementPage({ events, flash }: { events: EventItem[]; flash: 
   const [viewing, setViewing] = useState<ApiDepense | null>(null)
   const [deleting, setDeleting] = useState<ApiDepense | null>(null)
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set())
-  const event = events.find(item => item.id === selected)
+  // A budget may now be opened from any page of event search results.
+  const eventOptions = linkedEvent && !events.some(item => item.id === linkedEvent.id) ? [...events, linkedEvent] : events
+  const event = eventOptions.find(item => item.id === selected)
 
   useEffect(() => {
-    if (events.length && !events.some(item => item.id === selected)) setSelected(events[0].id)
+    if (!selected && events.length) setSelected(events[0].id)
   }, [events, selected])
+
+  useEffect(() => {
+    if (!selected || event) return
+    let active = true
+    setLoading(true)
+    void evenementService.getById(selected)
+      .then(found => { if (active) setLinkedEvent(mapEvenement(found)) })
+      .catch(reason => {
+        if (!active) return
+        setError(getEvenementErrorMessage(reason))
+        setLoading(false)
+      })
+    return () => { active = false }
+  }, [selected, event])
 
   const load = async (currentFilters: DepenseFilters = filters) => {
     if (!event) return
@@ -1014,20 +1041,13 @@ function ExpenseManagementPage({ events, flash }: { events: EventItem[]; flash: 
     }
   }
 
-  useEffect(() => { void load({}) }, [event?.id])
+  useEffect(() => {
+    setFilters({})
+    setSearch('')
+    void load({})
+  }, [event?.id])
 
-  const applyFilters = async (submitEvent: FormEvent<HTMLFormElement>) => {
-    submitEvent.preventDefault()
-    const form = new FormData(submitEvent.currentTarget)
-    const value = (name: string) => String(form.get(name) || '').trim()
-    const next: DepenseFilters = {
-      categorie: value('categorie') || undefined,
-      statut: (value('statut') || undefined) as DepenseStatut | undefined,
-      dateDebut: value('dateDebut') || undefined,
-      dateFin: value('dateFin') || undefined,
-      montantMin: value('montantMin') ? Number(value('montantMin')) : undefined,
-      montantMax: value('montantMax') ? Number(value('montantMax')) : undefined,
-    }
+  const applyFilters = async (next: DepenseFilters) => {
     setFilters(next)
     await load(next)
   }
@@ -1096,14 +1116,14 @@ function ExpenseManagementPage({ events, flash }: { events: EventItem[]; flash: 
   const toggleAll = () => setSelectedRows(selectedRows.size === visibleExpenses.length ? new Set() : new Set(visibleExpenses.map(expense => expense.id)))
 
   return <><PageIntro eyebrow="Finances" title="Gestion des dépenses" text="Suivez, analysez et pilotez l’ensemble des dépenses de vos événements." action={budget ? 'Créer une dépense' : undefined} onClick={() => setCreateModal(true)} />
-    <label className="event-select">Événement sélectionné<select value={selected} onChange={value => setSelected(Number(value.target.value))}>{events.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
+    <label className="event-select">Événement sélectionné<select value={selected} onChange={value => setSelected(Number(value.target.value))}>{eventOptions.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
     {error && <div className="warning expense-page-warning">{error}</div>}
     {loading ? <section className="card"><p className="description">Chargement des dépenses...</p></section> : !budget || !event ? <section className="card"><EmptyAction icon={WalletCards} title="Aucun budget" text="Cet événement ne possède pas encore de budget." action="Retour aux budgets" onClick={() => history.back()} /></section> : <div className="expense-management">
       <div className="expense-page-kpis"><Kpi label="Dépenses totales" value={money(activeTotal)} note="Hors dépenses annulées" icon={WalletCards} tone="indigo" /><Kpi label="Nombre de dépenses" value={String(statistics?.nombreDepenses ?? expenses.length)} note="Écritures actives" icon={BarChart3} tone="purple" /><Kpi label="Dépenses payées" value={money(paid)} note={`${activeTotal ? Math.round(paid / activeTotal * 100) : 0} % du total`} icon={Check} tone="green" /><Kpi label="En attente" value={money(pending)} note="À valider ou payer" icon={Clock3} tone="orange" /><Kpi label="Dépenses prévues" value={money(planned)} note="Planifiées à venir" icon={AlertTriangle} tone="rose" /></div>
       <div className="expense-analysis"><section className="card"><CardHead title="Dépenses par catégorie" subtitle="Répartition des dépenses actives" /><div className="expense-analysis-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={cats} dataKey="value" innerRadius={48} outerRadius={68} paddingAngle={3}>{cats.map((_, index) => <Cell key={index} fill={['#5266df', '#8b5cf6', '#f59e0b', '#10b981', '#ef5a67'][index % 5]} />)}</Pie><Tooltip formatter={value => money(Number(value))} /></PieChart></ResponsiveContainer><div><strong>{money(activeTotal)}</strong><span>Total</span></div></div><div className="analysis-category-list">{cats.slice(0, 4).map((category, index) => <span key={category.name}><i style={{ background: ['#5266df', '#8b5cf6', '#f59e0b', '#10b981'][index % 4] }} />{category.name}<strong>{money(category.value)}</strong></span>)}</div></section>
         <section className="card"><CardHead title="Évolution mensuelle des dépenses" subtitle="Historique des montants enregistrés" /><div className="expense-analysis-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={monthly}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5" /><XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} /><YAxis axisLine={false} tickLine={false} fontSize={9} width={45} /><Tooltip formatter={value => money(Number(value))} /><Bar dataKey="montant" fill="#5967df" radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></div></section>
         <section className="card quick-analysis"><CardHead title="Analyse rapide" subtitle="Indicateurs du budget" /><div><p><span>Montant moyen / dépense</span><strong>{money(statistics?.montantMoyen ?? 0)}</strong></p><p><span>Consommation du budget</span><strong>{new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(report?.pourcentageConsommation ?? 0)} %</strong></p><p><span>Reste du budget</span><strong>{money(report?.soldeRestant ?? 0)}</strong></p></div></section></div>
-      <section className="card expense-register"><div className="card-head"><div><h3>Liste des dépenses ({visibleExpenses.length})</h3><p>Consultez, filtrez et gérez toutes les dépenses de l’événement.</p></div></div><form className="expense-page-filters" onSubmit={applyFilters}><label className="search-box"><Search size={16} /><input value={search} onChange={value => setSearch(value.target.value)} placeholder="Rechercher une dépense…" /></label><input name="dateDebut" type="date" defaultValue={filters.dateDebut} aria-label="Date de début" /><input name="dateFin" type="date" defaultValue={filters.dateFin} aria-label="Date de fin" /><input name="categorie" defaultValue={filters.categorie} placeholder="Catégorie" /><select name="statut" defaultValue={filters.statut || ''}><option value="">Tous les statuts</option>{expenseStatuses.map(status => <option value={status} key={status}>{expenseStatusLabel(status)}</option>)}</select><input name="montantMin" type="number" min="0" defaultValue={filters.montantMin} placeholder="Montant min." /><input name="montantMax" type="number" min="0" defaultValue={filters.montantMax} placeholder="Montant max." /><Button kind="secondary" onClick={() => void resetFilters()}>Réinitialiser</Button><Button type="submit"><Filter size={15} />Appliquer</Button></form><div className="expense-table-tools"><span>{selectedRows.size} sélectionnée(s)</span><div><Button kind="secondary" onClick={exportCsv}><Download size={15} />CSV</Button><Button kind="secondary" onClick={() => window.print()}><FileText size={15} />PDF</Button></div></div><div className="table-scroll"><table><thead><tr><th><input type="checkbox" checked={visibleExpenses.length > 0 && selectedRows.size === visibleExpenses.length} onChange={toggleAll} /></th><th>Description</th><th>Catégorie</th><th>Montant</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visibleExpenses.map(expense => <tr key={expense.id} className="expense-row" onClick={click => { if (!(click.target as HTMLElement).closest('button, select, input, a')) setViewing(expense) }}><td><input type="checkbox" checked={selectedRows.has(expense.id)} onChange={() => toggleRow(expense.id)} /></td><td><button className="expense-link" onClick={() => setViewing(expense)}>{expense.description}</button></td><td><Badge tone="gray">{expense.categorie}</Badge></td><td><strong>{money(expense.montant)}</strong></td><td>{prettyDate(expense.dateDepense)}</td><td><select className={`expense-status expense-status-${expenseStatusTone(expense.statut)}`} value={expense.statut} disabled={expense.statut === 'PAYEE' || Boolean((expense.reservationSalleId || expense.contratPrestataireId) && (expense.statut !== 'EN_ATTENTE' || expense.sourceCancelled || expense.sourceMissing))} onChange={value => void updateStatus(expense, value.target.value as DepenseStatut)}>{expenseStatuses.filter(status => !expense.reservationSalleId && !expense.contratPrestataireId || status === expense.statut || status === 'PAYEE').map(status => <option value={status} key={status}>{expenseStatusLabel(status)}</option>)}</select>{expense.sourceCancelled && <small>Source annulée · coût payé conservé</small>}{expense.sourceMissing && <small>Source absente · à vérifier</small>}</td><td><div className="row-actions"><button className="icon-btn" onClick={() => setViewing(expense)} aria-label="Voir"><Eye size={14} /></button><button className="icon-btn" disabled={expense.statut === 'PAYEE' || Boolean(expense.reservationSalleId || expense.contratPrestataireId)} onClick={() => setEditing(expense)} aria-label="Modifier"><Pencil size={14} /></button><button className="icon-btn danger" disabled={expense.statut === 'PAYEE' || Boolean(expense.reservationSalleId || expense.contratPrestataireId)} onClick={() => void removeExpense(expense)} aria-label="Supprimer"><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div><div className="expense-table-footer"><span>1 – {visibleExpenses.length} sur {visibleExpenses.length} dépenses</span><strong>Page 1</strong></div></section>
+      <section className="card expense-register"><div className="card-head"><div><h3>Liste des dépenses ({visibleExpenses.length})</h3><p>Consultez, filtrez et gérez toutes les dépenses de l’événement.</p></div></div><ExpenseFilterPanel key={budget.id} value={filters} statuses={expenseFilterStatuses} onApply={applyFilters} onReset={resetFilters} search={<label className="expense-filter-search">Rechercher une dépense<input type="search" value={search} onChange={value => setSearch(value.target.value)} placeholder="Rechercher par description…" /></label>} /><div className="expense-table-tools"><span>{selectedRows.size} sélectionnée(s)</span><div><Button kind="secondary" onClick={exportCsv}><Download size={15} />CSV</Button><Button kind="secondary" onClick={() => window.print()}><FileText size={15} />PDF</Button></div></div><div className="table-scroll"><table><thead><tr><th><input type="checkbox" checked={visibleExpenses.length > 0 && selectedRows.size === visibleExpenses.length} onChange={toggleAll} /></th><th>Description</th><th>Catégorie</th><th>Montant</th><th>Date de dépense</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visibleExpenses.map(expense => <tr key={expense.id} className="expense-row" onClick={click => { if (!(click.target as HTMLElement).closest('button, select, input, a')) setViewing(expense) }}><td><input type="checkbox" checked={selectedRows.has(expense.id)} onChange={() => toggleRow(expense.id)} /></td><td><button className="expense-link" onClick={() => setViewing(expense)}>{expense.description}</button></td><td><Badge tone="gray">{expense.categorie}</Badge></td><td><strong>{money(expense.montant)}</strong></td><td>{prettyDate(expense.dateDepense)}</td><td><select className={`expense-status expense-status-${expenseStatusTone(expense.statut)}`} value={expense.statut} disabled={expense.statut === 'PAYEE' || Boolean((expense.reservationSalleId || expense.contratPrestataireId) && (expense.statut !== 'EN_ATTENTE' || expense.sourceCancelled || expense.sourceMissing))} onChange={value => void updateStatus(expense, value.target.value as DepenseStatut)}>{expenseStatuses.filter(status => !expense.reservationSalleId && !expense.contratPrestataireId || status === expense.statut || status === 'PAYEE').map(status => <option value={status} key={status}>{expenseStatusLabel(status)}</option>)}</select>{expense.sourceCancelled && <small>Source annulée · coût payé conservé</small>}{expense.sourceMissing && <small>Source absente · à vérifier</small>}</td><td><div className="row-actions"><button className="icon-btn" onClick={() => setViewing(expense)} aria-label="Voir"><Eye size={14} /></button><button className="icon-btn" disabled={expense.statut === 'PAYEE' || Boolean(expense.reservationSalleId || expense.contratPrestataireId)} onClick={() => setEditing(expense)} aria-label="Modifier"><Pencil size={14} /></button><button className="icon-btn danger" disabled={expense.statut === 'PAYEE' || Boolean(expense.reservationSalleId || expense.contratPrestataireId)} onClick={() => void removeExpense(expense)} aria-label="Supprimer"><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div><div className="expense-table-footer"><span>1 – {visibleExpenses.length} sur {visibleExpenses.length} dépenses</span><strong>Page 1</strong></div></section>
       {viewing && <ExpenseDetailModal expense={viewing} event={event} budget={budget} onClose={() => setViewing(null)} onEdit={() => { setEditing(viewing); setViewing(null) }} />}
       {deleting && <ExpenseDeleteModal expense={deleting} deleting={saving} onClose={() => setDeleting(null)} onConfirm={() => void removeExpense(deleting)} />}
       {createModal && <ExpenseCreateModal budget={budget} event={event} engaged={report?.totalEngage ?? 0} saving={saving} error={error} onClose={() => setCreateModal(false)} onSubmit={addExpense} />}

@@ -1,0 +1,33 @@
+.expense-filter-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 18px;
+  background: #fafbfe;
+  border-bottom: 1px solid var(--line);
+}
+
+.expense-filter-panel[hidden], .expense-filter-groups[hidden] { display: none; }
+.expense-filter-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.expense-filter-toolbar > label { flex: 1 1 140px; }
+.expense-filter-toolbar > .expense-filter-search { flex: 2 1 210px; }
+.expense-filter-toolbar .btn { min-height: 36px; white-space: nowrap; }
+.expense-filter-toggle[aria-expanded="true"] { background: #eef0ff; color: #4457ba; }
+.expense-filter-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.expense-filter-count { padding: 2px 6px; border-radius: 10px; background: #eef0ff; color: #4457ba; font-size: 10px; }
+.expense-filter-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr)); gap: 12px 24px; width: min(100%, 720px); border-top: 1px solid var(--line); padding-top: 12px; }
+.expense-filter-groups fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.expense-filter-groups legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: var(--ink); }
+.expense-filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.expense-filter-panel label { min-width: 0; display: grid; gap: 5px; color: #46536e; font-size: 11px; font-weight: 600; }
+.expense-filter-panel :is(input, select) { width: 100%; min-width: 0; min-height: 36px; }
+.expense-filter-groups p { margin: 7px 0 0; font-size: 11px; color: #526079; }
+.expense-filter-error { margin: 0; color: #a52a38; font-size: 12px; }
+.expense-filter-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+
+@media (max-width: 520px) {
+  .expense-filter-panel { padding-inline: 12px; }
+  .expense-filter-toolbar > .expense-filter-search { flex-basis: 100%; }
+  .expense-filter-actions { flex: 1 1 auto; }
+}
+
+@media print { .expense-filter-panel { display: none; } }

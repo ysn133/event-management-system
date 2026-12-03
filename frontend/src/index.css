@@ -93,6 +93,23 @@
 .reconciliation-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .reconciliation-actions select { flex: 1 1 260px; min-width: 0; border: 1px solid #dce1ea; border-radius: 8px; padding: 9px; background: white; }
 
+.budget-edit-form > label { font-size: 12px; }
+.budget-edit-form input[type="number"] { min-height: 40px; }
+.budget-edit-form > .budget-edit-option {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafbfe;
+  cursor: pointer;
+}
+.budget-edit-option input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+.budget-edit-option input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.budget-edit-form .warning { margin: 0; }
+.budget-edit-form .form-actions { gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+
 .event-list-toolbar {
   display: flex;
   flex-wrap: wrap;
