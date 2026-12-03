@@ -1,0 +1,46 @@
+# Merge with compose.production.yaml only for an isolated LOCAL demo project.
+services:
+  observer:
+    image: node:22-alpine
+    command: ["node", "/observer/server.cjs"]
+    environment:
+      OBSERVER_PROXY: "1"
+      OBSERVER_REPLAY: /recorded.jsonl
+    volumes:
+      - ./tools/service-observer:/observer:ro
+      - ./docs/tests-integration/evidence/expanded-interservice-trace.jsonl:/recorded.jsonl:ro
+    ports:
+      - "127.0.0.1:7461:7461"
+    networks: [eventflow]
+  budget-service:
+    environment:
+      EVENT_SERVICE_URL: http://observer:9011
+      ROOM_SERVICE_URL: http://observer:9012
+      PROVIDER_SERVICE_URL: http://observer:9013
+    depends_on:
+      observer:
+        condition: service_started
+  salles-service:
+    environment:
+      AUTH_SERVICE_URL: http://observer:9021
+      EVENT_SERVICE_URL: http://observer:9022
+      BUDGET_SERVICE_URL: http://observer:9023
+      INVITES_SERVICE_URL: http://observer:9024
+    depends_on:
+      observer:
+        condition: service_started
+  prestataires-service:
+    environment:
+      AUTH_SERVICE_URL: http://observer:9031
+      EVENT_SERVICE_URL: http://observer:9032
+      BUDGET_SERVICE_URL: http://observer:9033
+    depends_on:
+      observer:
+        condition: service_started
+  invites-service:
+    environment:
+      EVENEMENTS_SERVICE_URL: http://observer:9041
+      SALLES_SERVICE_URL: http://observer:9042
+    depends_on:
+      observer:
+        condition: service_started

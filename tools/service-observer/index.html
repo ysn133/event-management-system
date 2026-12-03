@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventFlow · Service Observer</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/viewer.js" defer></script>
+<main>
+  <header><p class="eyebrow">EVENTFLOW <span>/</span> ENGINEERING TOOLS</p><h1>Service Observer</h1>
+    <p>Inspect the HTTP calls that power EventFlow.</p></header>
+  <section id="login-panel" hidden>
+    <h2>Sign in to the observer</h2>
+    <p>Use your observer username and password, not your EventFlow account.</p>
+    <form id="login-form">
+      <label>Username <input id="username" autocomplete="username" required></label>
+      <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+    <p id="login-message" role="status"></p>
+  </section>
+  <div id="dashboard" hidden>
+  <nav aria-label="Observation mode">
+    <button id="live" type="button">Live traffic</button>
+    <button id="recorded" type="button">Recorded campaign</button>
+    <button id="baseline" type="button">Start a new live view</button>
+  </nav>
+  <p id="caption" role="status"></p>
+  <div class="stats">
+    <div><span>Observed links</span><strong id="coverage"></strong></div>
+    <div><span>Recorded calls in view</span><strong id="traffic"></strong></div>
+    <div><span>Errors / interrupted</span><strong id="errors"></strong></div>
+  </div>
+  <section aria-labelledby="connections-title"><h2 id="connections-title">Service connections</h2><p class="hint">Select a destination to inspect that direction.</p><div id="connections"></div></section>
+  <div class="inspection">
+    <section><h2>Requests <small id="count"></small></h2>
+      <div class="tools"><label for="search">Filter requests</label><input id="search" type="search" placeholder="Route, service, or status"><p id="filter"></p></div>
+      <div id="calls"></div>
+    </section>
+    <section><h2>Request inspector</h2><div id="inspector"></div></section>
+  </div>
+  </div>
+</main>
+</html>
