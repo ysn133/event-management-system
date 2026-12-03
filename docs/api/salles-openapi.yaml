@@ -52,6 +52,17 @@ paths:
         - Salles
       summary: Lister les salles
       operationId: getAllSalles
+      description: |
+        La disponibilité est calculée sur le créneau demandé. Fournir les deux
+        dates ou aucune. Sans dates, la disponibilité est celle de l'instant présent.
+        Deux réservations peuvent se suivre sans se chevaucher.
+      parameters:
+        - name: dateDebut
+          in: query
+          schema: {type: string, format: date-time}
+        - name: dateFin
+          in: query
+          schema: {type: string, format: date-time}
       responses:
         '200':
           description: Liste des salles
@@ -61,6 +72,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Salle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /api/salles/{id}:
     parameters:
@@ -418,6 +431,9 @@ components:
               type: integer
               format: int64
               example: 1
+            disponibilite:
+              type: string
+              enum: [Disponible, Reservee]
 
     ReservationCreate:
       type: object

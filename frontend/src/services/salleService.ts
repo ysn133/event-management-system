@@ -2,8 +2,8 @@ import api from '../api';
 import type { Salle, SalleForm } from '../types/salle';
 
 const salleService = {
-  getAll: async (): Promise<Salle[]> => {
-    const response = await api.get<Salle[]>('/salles');
+  getAll: async (period?: { dateDebut: string; dateFin: string }, signal?: AbortSignal): Promise<Salle[]> => {
+    const response = await api.get<Salle[]>('/salles', { params: period, signal });
     return response.data;
   },
 

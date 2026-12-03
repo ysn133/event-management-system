@@ -25,24 +25,29 @@ public class SallesApiController : ControllerBase
 
     // GET: api/salles
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<SalleResponseDto>>> GetAll()
+    public async Task<ActionResult<IEnumerable<SalleResponseDto>>> GetAll(
+        [FromQuery] DateTimeOffset? dateDebut = null, [FromQuery] DateTimeOffset? dateFin = null)
     {
-        var salles = await _context.Salles
+        if (dateDebut.HasValue != dateFin.HasValue || (dateDebut.HasValue && dateFin <= dateDebut))
+            return BadRequest(new { message = "Indiquez une date de début et une date de fin postérieure." });
+
+        var start = dateDebut?.UtcDateTime ?? DateTime.UtcNow;
+        var end = dateFin?.UtcDateTime;
+        var salles = await _context.Salles.AsNoTracking()
             .Select(s => new SalleResponseDto
             {
                 Id = s.Id,
                 Nom = s.Nom,
                 Capacite = s.Capacite,
                 Adresse = s.Adresse,
-                Prix = s.Prix,
-
-                Disponibilite = s.Reservations.Any(
-                    r => r.Statut != "ANNULEE" && (r.BudgetApproved || r.BudgetSyncState == "PENDING")
-                )
-                ? DisponibiliteSalle.Reservee
-                : DisponibiliteSalle.Disponible
+                Prix = s.Prix
             })
             .ToListAsync();
+
+        var candidates = await RoomAvailability.Candidates(_context.ReservationsSalles.AsNoTracking(), start, end).ToListAsync();
+        var occupied = candidates.Where(r => RoomAvailability.Blocks(r, start, end)).Select(r => r.SalleId).ToHashSet();
+        foreach (var salle in salles)
+            salle.Disponibilite = occupied.Contains(salle.Id) ? DisponibiliteSalle.Reservee : DisponibiliteSalle.Disponible;
 
         return Ok(salles);
     }
@@ -59,18 +64,18 @@ public class SallesApiController : ControllerBase
                 Nom = s.Nom,
                 Capacite = s.Capacite,
                 Adresse = s.Adresse,
-                Prix = s.Prix,
-
-                Disponibilite = s.Reservations.Any(
-                    r => r.Statut != "ANNULEE" && (r.BudgetApproved || r.BudgetSyncState == "PENDING")
-                )
-                ? DisponibiliteSalle.Reservee
-                : DisponibiliteSalle.Disponible
+                Prix = s.Prix
             })
             .FirstOrDefaultAsync();
 
         if (salle == null)
             return NotFound(new { message = "Salle introuvable." });
+
+        var now = DateTime.UtcNow;
+        var candidates = await RoomAvailability.Candidates(
+            _context.ReservationsSalles.AsNoTracking().Where(r => r.SalleId == id), now, null).ToListAsync();
+        salle.Disponibilite = candidates.Any(r => RoomAvailability.Blocks(r, now, null))
+            ? DisponibiliteSalle.Reservee : DisponibiliteSalle.Disponible;
 
         return Ok(salle);
     }

@@ -1,5 +1,6 @@
 using GestionSalles.API.Controllers.API;
 using GestionSalles.API.DTOs;
+using GestionSalles.API.Enums;
 using GestionSalles.API.Models;
 using GestionSalles.API.Integration;
 using GestionSalles.Tests.Infrastructure;
@@ -99,6 +100,43 @@ public class ReservationBudgetApprovalTests
         await controller.Create(dto); var reservation=await db.Context.ReservationsSalles.SingleAsync();
         Assert.IsType<ConflictObjectResult>(await controller.Update(reservation.Id,new ReservationUpdateDto { DateDebut=dto.DateDebut,DateFin=dto.DateFin,Prix=800 }));
         Assert.Single(gateway.Calls);
+    }
+
+    [Fact]
+    public async Task PendingRescheduleKeepsBothSlotsButDoesNotBlockTheDatesBetweenThem()
+    {
+        await using var db=new TestDatabase();
+        var room=await Room(db);
+        var gateway=new ApprovingBudgetGateway();
+        var controller=new ReservationsApiController(db.Context,gateway,new FakeGuestOccupancyGateway());
+        var old=Request(room.Id);
+        Assert.IsType<CreatedAtActionResult>((await controller.Create(old)).Result);
+        var reservation=await db.Context.ReservationsSalles.SingleAsync();
+
+        var newStart=old.DateDebut.AddDays(2);
+        var newEnd=old.DateFin.AddDays(2);
+        gateway.OnApprove=(_,_)=>throw new RemoteServiceFailure(503,"Timeout",false);
+        Assert.Equal(503,Assert.IsType<ObjectResult>(await controller.Update(reservation.Id,
+            new ReservationUpdateDto { DateDebut=newStart,DateFin=newEnd,Prix=700 })).StatusCode);
+
+        var catalogue=new SallesApiController(db.Context);
+        Assert.Equal(DisponibiliteSalle.Reservee,SallesApiControllerTests.Availability(await catalogue.GetAll(old.DateDebut,old.DateFin)));
+        Assert.Equal(DisponibiliteSalle.Reservee,SallesApiControllerTests.Availability(await catalogue.GetAll(newStart,newEnd)));
+        Assert.Equal(DisponibiliteSalle.Disponible,SallesApiControllerTests.Availability(await catalogue.GetAll(old.DateFin,newStart)));
+
+        var overlap=Request(room.Id);
+        overlap.DateDebut=newStart;
+        overlap.DateFin=newEnd;
+        Assert.IsType<ConflictObjectResult>((await controller.Create(overlap)).Result);
+
+        gateway.OnApprove=null;
+        var between=Request(room.Id);
+        between.DateDebut=old.DateFin;
+        between.DateFin=newStart;
+        Assert.IsType<CreatedAtActionResult>((await controller.Create(between)).Result);
+
+        Assert.IsType<OkObjectResult>(await controller.SynchronizeBudget(reservation.Id));
+        Assert.Equal(DisponibiliteSalle.Disponible,SallesApiControllerTests.Availability(await catalogue.GetAll(old.DateDebut,old.DateFin)));
     }
     [Fact]
     public async Task RefusedNewProposalDoesNotKeepRoomUnavailable()

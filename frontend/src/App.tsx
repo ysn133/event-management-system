@@ -1232,7 +1232,12 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
   const [roomBudget, setRoomBudget] = useState<Budget | null>(null)
   const [roomReport, setRoomReport] = useState<BilanFinancier | null>(null)
   const [reservations, setReservations] = useState<Reservation[]>([])
-  const [salles, setSalles] = useState<Salle[]>([])
+  const [availability, setAvailability] = useState<{ key: string; rooms: Salle[]; error?: string } | null>(null)
+  const [availabilityRevision, setAvailabilityRevision] = useState(0)
+  const [reservationStart, setReservationStart] = useState('')
+  const [reservationEnd, setReservationEnd] = useState('')
+  const [selectedRoom, setSelectedRoom] = useState('')
+  const [reservationPrice, setReservationPrice] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -1254,19 +1259,15 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
     setLoading(true)
     if (!keepError) setError('')
     try {
-      const [reservationData, salleData] = await Promise.all([
-        reservationService.getByEvenement(event.id),
-        salleService.getAll(),
-      ])
+      const reservationData = await reservationService.getByEvenement(event.id)
       setReservations(reservationData)
-      setSalles(salleData)
       try {
         const currentBudget = await budgetService.getByEventId(event.id)
         const currentReport = await budgetService.getReport(currentBudget.id)
         setRoomBudget(currentBudget); setRoomReport(currentReport)
       } catch { setRoomBudget(null); setRoomReport(null) }
     } catch (err: any) {
-      setError(String(getApiError(err, 'Impossible de charger les réservations et les salles.')))
+      setError(String(getApiError(err, 'Impossible de charger les réservations.')))
     } finally {
       setLoading(false)
     }
@@ -1274,13 +1275,47 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
 
   useEffect(() => { loadData() }, [event.id])
 
+  const startMs = Date.parse(reservationStart), endMs = Date.parse(reservationEnd)
+  const validSlot = Number.isFinite(startMs) && Number.isFinite(endMs) && startMs < endMs
+  const slotKey = modal && !editing && validSlot ? `${startMs}:${endMs}:${availabilityRevision}` : null
+  const checkedAvailability = slotKey && availability?.key === slotKey ? availability : null
+  const availableSalles = checkedAvailability?.rooms ?? []
+  const checkingAvailability = Boolean(slotKey && !checkedAvailability)
+  useEffect(() => {
+    if (!slotKey) return
+    const controller = new AbortController()
+    void salleService.getAll({ dateDebut: new Date(startMs).toISOString(), dateFin: new Date(endMs).toISOString() }, controller.signal)
+      .then(rooms => {
+        if (controller.signal.aborted) return
+        const available = rooms.filter(room => room.disponibilite === 'Disponible')
+        setAvailability({ key: slotKey, rooms: available })
+        setSelectedRoom(current => available.some(room => String(room.id) === current) ? current : '')
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) setAvailability({ key: slotKey, rooms: [],
+          error: String(getApiError(err, 'Impossible de vérifier la disponibilité des salles.')) })
+      })
+    return () => controller.abort()
+  }, [slotKey, startMs, endMs])
+
+  const fillReservationForm = (reservation?: Reservation) => {
+    setReservationStart(toDateTimeLocal(reservation?.dateDebut ?? event.date))
+    setReservationEnd(toDateTimeLocal(reservation?.dateFin ?? event.end))
+    setReservationPrice(reservation == null ? '' : String(reservation.prix))
+    setSelectedRoom('')
+    setAvailability(null)
+  }
   const openCreate = () => {
     const key = `eventflow-room-request-${event.id}`
     const request = sessionStorage.getItem(key) || crypto.randomUUID()
     sessionStorage.setItem(key, request)
+    fillReservationForm()
     setReservationRequestId(request); setEditing(null); setError(''); setModal(true)
   }
-  const openEdit = (reservation: Reservation) => { setEditing(reservation); setError(''); setModal(true) }
+  const openEdit = (reservation: Reservation) => {
+    fillReservationForm(reservation)
+    setEditing(reservation); setError(''); setModal(true)
+  }
 
   const submit = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault()
@@ -1297,6 +1332,10 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
         setError('Le prix doit être supérieur à zéro.')
         return
       }
+      if (!editing && !availableSalles.some(room => String(room.id) === selectedRoom)) {
+        setError('Choisissez une salle disponible pour ce créneau.')
+        return
+      }
       setSaving(true)
       setError('')
       if (editing) {
@@ -1306,7 +1345,7 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
       } else {
         const data: ReservationCreate = {
           requestId: reservationRequestId,
-          salleId: Number(form.get('salleId')),
+          salleId: Number(selectedRoom),
           evenementId: event.id,
           dateDebut,
           dateFin,
@@ -1323,6 +1362,8 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
       if (err.response?.data?.pending) {
         sessionStorage.removeItem(`eventflow-room-request-${event.id}`)
         setModal(false); setEditing(null)
+      } else if (!editing && err.response?.status === 409) {
+        setAvailabilityRevision(revision => revision + 1)
       }
       await loadData(true)
       setError(String(getApiError(err, 'Une erreur est survenue lors de l’enregistrement.')))
@@ -1424,7 +1465,6 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
       setError(String(getApiError(err, 'Synchronisation du budget impossible.')))
     } finally { setRetryingBudget(null) }
   }
-  const availableSalles = salles.filter(s => s.disponibilite === 'Disponible' || s.id === editing?.salleId)
   const statusTone = (status: string) => status === 'CONFIRMEE' ? 'green' : status === 'ANNULEE' ? 'gray' : 'orange'
   const statusLabel = (status: string) => status === 'CONFIRMEE' ? 'Confirmée' : status === 'ANNULEE' ? 'Annulée' : 'En attente'
   const filteredReservations = reservations.filter(r => {
@@ -1549,18 +1589,39 @@ function ReservationsEventPage({ event, flash }: { event: EventItem; flash: (mes
 
     {modal && <Modal title={editing ? 'Modifier la réservation' : 'Ajouter une réservation'} onClose={() => { if (!saving) { setModal(false); setError('') } }}>
       <form onSubmit={submit} className="form-grid">
-        {!editing && <label className="full">Salle disponible<select name="salleId" required defaultValue="">
-          <option value="" disabled>Choisir une salle</option>
+        <label>Date de début<input name="dateDebut" type="datetime-local" required value={reservationStart} onChange={e => {
+          setReservationStart(e.target.value); setAvailability(null)
+        }} /></label>
+        <label>Date de fin<input name="dateFin" type="datetime-local" required value={reservationEnd} onChange={e => {
+          setReservationEnd(e.target.value); setAvailability(null)
+        }} /></label>
+        {!editing && <label className="full">Salle disponible sur ce créneau<select name="salleId" required
+          value={availableSalles.some(room => String(room.id) === selectedRoom) ? selectedRoom : ''}
+          disabled={!availableSalles.length} onChange={e => {
+            const id = e.target.value
+            setSelectedRoom(id)
+            setReservationPrice(String(availableSalles.find(room => String(room.id) === id)?.prix ?? ''))
+          }}>
+          <option value="" disabled>{checkingAvailability ? 'Vérification des salles…' : 'Choisir une salle'}</option>
           {availableSalles.map(salle => <option key={salle.id} value={salle.id}>{salle.nom} — {salle.capacite} personnes — {money(salle.prix)}</option>)}
         </select></label>}
         {editing && <label className="full">Salle<input value={editing.nomSalle} disabled readOnly /></label>}
-        <label>Date de début<input name="dateDebut" type="datetime-local" required defaultValue={toDateTimeLocal(editing?.dateDebut || event.date)} /></label>
-        <label>Date de fin<input name="dateFin" type="datetime-local" required defaultValue={toDateTimeLocal(editing?.dateFin || event.end)} /></label>
-        <label className="full">Prix (MAD)<input name="prix" type="number" min="0.01" step="0.01" required defaultValue={editing?.prix ?? ''} placeholder="Ex. 8000" /></label>
+        <label className="full">Prix (MAD)<input name="prix" type="number" min="0.01" step="0.01" required
+          value={reservationPrice} onChange={e => setReservationPrice(e.target.value)} placeholder="Ex. 8000" /></label>
         <p className="full description">Le prix convenu sera engagé dans le budget. Un budget manquant ou clôturé, ou un dépassement interdit, bloque la validation.</p>
         {error && <p className="full warning" role="alert">{error}</p>}
-        {!editing && availableSalles.length === 0 && <p className="full warning">Aucune salle disponible. Vérifiez la disponibilité dans le menu Salles.</p>}
-        <div className="form-actions full"><Button kind="secondary" disabled={saving} onClick={() => setModal(false)}>Annuler</Button><Button type="submit" disabled={saving}>{saving ? 'Validation du budget…' : editing ? 'Enregistrer' : 'Valider la réservation'}</Button></div>
+        {!editing && !validSlot && <p className="full description">Choisissez une période valide pour voir les salles disponibles.</p>}
+        {!editing && checkedAvailability?.error && <div className="full">
+          <p className="warning" role="alert">{checkedAvailability.error}</p>
+          <Button kind="secondary" onClick={() => setAvailabilityRevision(revision => revision + 1)}>Réessayer</Button>
+        </div>}
+        {!editing && checkedAvailability && !checkedAvailability.error && availableSalles.length === 0 &&
+          <p className="full warning">Aucune salle disponible sur ce créneau. Essayez une autre période.</p>}
+        <div className="form-actions full"><Button kind="secondary" disabled={saving} onClick={() => setModal(false)}>Annuler</Button>
+          <Button type="submit" disabled={saving || !validSlot || (!editing && !availableSalles.some(room => String(room.id) === selectedRoom))}>
+            {saving ? 'Validation du budget…' : editing ? 'Enregistrer' : 'Valider la réservation'}
+          </Button>
+        </div>
       </form>
     </Modal>}
     {/* Fenêtre de confirmation d'annulation */}

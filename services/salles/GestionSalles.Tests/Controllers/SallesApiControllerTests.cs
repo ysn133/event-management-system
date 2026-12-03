@@ -33,6 +33,40 @@ public class SallesApiControllerTests
     }
 
     [Fact]
+    public async Task AvailabilityBlocksOnlyTheOverlapAndPermitsBackToBackSlots()
+    {
+        await using var db = new TestDatabase();
+        var salle = MakeSalle();
+        var start = DateTime.UtcNow.Date.AddDays(-2).AddHours(9);
+        var end = start.AddHours(4);
+        salle.Reservations.Add(new ReservationSalle
+        {
+            DateDebut = start, DateFin = end, Prix = 800m, Statut = "CONFIRMEE", EvenementId = 1
+        });
+        db.Context.Salles.Add(salle);
+        await db.Context.SaveChangesAsync();
+        var controller = new SallesApiController(db.Context);
+
+        Assert.Equal(DisponibiliteSalle.Reservee, Availability(await controller.GetAll(start.AddHours(1), end)));
+        Assert.Equal(DisponibiliteSalle.Disponible, Availability(await controller.GetAll(end, end.AddHours(1))));
+        Assert.Equal(DisponibiliteSalle.Disponible, Availability(await controller.GetAll(end.AddDays(1), end.AddDays(2))));
+        Assert.Equal(DisponibiliteSalle.Disponible, Availability(await controller.GetAll()));
+        var detail = Assert.IsType<SalleResponseDto>(Assert.IsType<OkObjectResult>((await controller.GetById(salle.Id)).Result).Value);
+        Assert.Equal(DisponibiliteSalle.Disponible, detail.Disponibilite);
+    }
+
+    [Fact]
+    public async Task AvailabilityRejectsAnIncompleteOrReversedPeriod()
+    {
+        await using var db = new TestDatabase();
+        var controller = new SallesApiController(db.Context);
+        var start = DateTimeOffset.UtcNow;
+        Assert.IsType<BadRequestObjectResult>((await controller.GetAll(dateDebut: start)).Result);
+        Assert.IsType<BadRequestObjectResult>((await controller.GetAll(start, start)).Result);
+        Assert.IsType<BadRequestObjectResult>((await controller.GetAll(start, start.AddMinutes(-1))).Result);
+    }
+
+    [Fact]
     public async Task GetById_SalleExistante_RetourneOk()
     {
         await using var db = new TestDatabase();
@@ -173,10 +207,13 @@ public class SallesApiControllerTests
         db.Context.Salles.Add(salle);
         await db.Context.SaveChangesAsync();
 
-        var action = await new SallesApiController(db.Context).GetAll();
+        var action = await new SallesApiController(db.Context).GetAll(salle.Reservations.Single().DateDebut, salle.Reservations.Single().DateFin);
 
         var result = Assert.IsType<OkObjectResult>(action.Result);
         var salles = Assert.IsAssignableFrom<IEnumerable<SalleResponseDto>>(result.Value);
         Assert.Equal(DisponibiliteSalle.Disponible, Assert.Single(salles).Disponibilite);
     }
+
+    internal static DisponibiliteSalle Availability(ActionResult<IEnumerable<SalleResponseDto>> result) =>
+        Assert.Single(Assert.IsAssignableFrom<IEnumerable<SalleResponseDto>>(Assert.IsType<OkObjectResult>(result.Result).Value)).Disponibilite;
 }

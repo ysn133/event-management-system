@@ -28,11 +28,10 @@ public class ReservationBudgetWorkflow(ApplicationDbContext db, IRoomBudgetGatew
     private async Task<bool> Conflict(long roomId,long except,RoomChange proposal)
     {
         if (proposal.Statut=="ANNULEE") return false;
-        // Pending proposals retain their old slot and reserve a room while a
-        // Budget response is uncertain. They must be resolved before another change.
-        return await db.ReservationsSalles.AnyAsync(r => r.SalleId==roomId && r.Id!=except &&
-            (r.BudgetSyncState=="PENDING" || (r.Statut!="ANNULEE" && r.BudgetApproved &&
-            r.DateDebut<proposal.DateFin && r.DateFin>proposal.DateDebut)));
+        var candidates=await RoomAvailability.Candidates(
+            db.ReservationsSalles.AsNoTracking().Where(r => r.SalleId==roomId && r.Id!=except),
+            proposal.DateDebut,proposal.DateFin).ToListAsync();
+        return candidates.Any(r => RoomAvailability.Blocks(r,proposal.DateDebut,proposal.DateFin));
     }
     public async Task<RoomOperation> Create(ReservationCreateDto dto,string authorization)
     {
@@ -57,7 +56,7 @@ public class ReservationBudgetWorkflow(ApplicationDbContext db, IRoomBudgetGatew
             }
             else
             {
-                if (await Conflict(dto.SalleId,0,proposal)) return new(409,Error:"Cette salle est déjà réservée ou possède une synchronisation en attente.");
+                if (await Conflict(dto.SalleId,0,proposal)) return new(409,Error:"Cette salle est déjà réservée ou en cours de validation sur ce créneau.");
                 var reservation=new ReservationSalle { Salle=salle,SalleId=dto.SalleId,EvenementId=dto.EvenementId,
                     DateDebut=dto.DateDebut,DateFin=dto.DateFin,Prix=dto.Prix,Statut="EN_ATTENTE",RequestId=dto.RequestId,
                     BudgetApproved=false,BudgetVersion=1,BudgetSyncState="PENDING",PendingPayload=JsonSerializer.Serialize(proposal) };
@@ -91,7 +90,7 @@ public class ReservationBudgetWorkflow(ApplicationDbContext db, IRoomBudgetGatew
             if (dto?.Version is long version && version!=reservation.BudgetVersion) return new(409,Error:"La réservation a changé. Actualisez la liste.");
             var proposal=new RoomChange(dto?.DateDebut??DateTime.SpecifyKind(reservation.DateDebut,DateTimeKind.Utc),dto?.DateFin??DateTime.SpecifyKind(reservation.DateFin,DateTimeKind.Utc),dto?.Prix??reservation.Prix,status??reservation.Statut);
             if (Validate(proposal) is string invalid) return new(400,Error:invalid);
-            if (await Conflict(reservation.SalleId,id,proposal)) return new(409,Error:"Cette salle est déjà réservée sur cette période ou attend une synchronisation.");
+            if (await Conflict(reservation.SalleId,id,proposal)) return new(409,Error:"Cette salle est déjà réservée ou en cours de validation sur ce créneau.");
             reservation.BudgetVersion++; reservation.BudgetSyncState="PENDING"; reservation.PendingPayload=JsonSerializer.Serialize(proposal);
             await db.SaveChangesAsync(); await tx.CommitAsync();
         }
