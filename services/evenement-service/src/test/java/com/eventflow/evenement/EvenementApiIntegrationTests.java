@@ -174,6 +174,22 @@ class EvenementApiIntegrationTests {
     }
 
     @Test
+    void rejectsEarlyStatusOnPatchAndOnFullUpdateWithoutSaving() throws Exception {
+        var now = OffsetDateTime.now();
+        var current = evenementRepository.saveAndFlush(new Evenement(41L, "Ongoing", null,
+                now.minusHours(1), now.plusHours(1), "Rabat", "EN_COURS"));
+        mockMvc.perform(patch("/api/evenements/{id}/statut", current.getId()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"statut\":\"TERMINE\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVENT_STATUS_TOO_EARLY"));
+        mockMvc.perform(put("/api/evenements/{id}", current.getId()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"titre":"Ongoing","dateDebut":"%s","dateFin":"%s","statut":"TERMINE"}
+                                """.formatted(now.minusHours(1), now.plusHours(2))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVENT_STATUS_TOO_EARLY"));
+        assertThat(evenementRepository.findById(current.getId()).orElseThrow().getStatut()).isEqualTo("EN_COURS");
+    }
+
+    @Test
     void rejectsInvalidDataAndInvalidDatePeriod() throws Exception {
         mockMvc.perform(post("/api/evenements")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -362,8 +362,34 @@ function EventsPage({ setEvents, go, flash }: { setEvents: (update: (events: Eve
     {modal && <Modal title="Créer un événement" onClose={() => setModal(false)}><form onSubmit={submit} className="form-grid"><label className="full">Titre<input name="title" maxLength={200} required placeholder="Ex. Forum des entrepreneurs" /></label><label className="full">Lieu<input name="location" maxLength={255} placeholder="Ville ou adresse" /></label><label>Date et heure de début<input name="date" type="datetime-local" required /></label><label>Date et heure de fin<input name="end" type="datetime-local" required /></label><label className="full">Description<textarea name="description" placeholder="Décrivez l’événement..." /></label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="secondary" onClick={() => setModal(false)}>Annuler</Button><Button type="submit">{saving ? 'Création...' : 'Créer l’événement'}</Button></div></form></Modal>}</>
 }
 
+function useStatusClock(availableAt: number) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    let timer: number | undefined
+    const refresh = () => {
+      window.clearTimeout(timer)
+      const current = Date.now()
+      setNow(current)
+      if (availableAt > current) {
+        timer = window.setTimeout(refresh, Math.min(availableAt - current, 2_147_483_647))
+      }
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [availableAt])
+  return now
+}
+
 function EventDetail({ event, loading, setEvents, go, flash }: any) {
   const [tab, setTab] = useState('Vue d’ensemble'), [editing, setEditing] = useState(false), [saving, setSaving] = useState(false), [changingStatus, setChangingStatus] = useState(false), [error, setError] = useState('')
+  const datedTransition = event?.status === 'CONFIRME' ? 'EN_COURS' : event?.status === 'EN_COURS' ? 'TERMINE' : null
+  const transitionTime = datedTransition == null ? NaN : Date.parse(datedTransition === 'EN_COURS' ? event.date : event.end)
+  const now = useStatusClock(transitionTime)
+  const timedStatusBlocked = now < transitionTime
 
   if (loading) return <section className="card"><p className="description">Chargement de l’événement...</p></section>
   if (!event) return <section className="card"><div className="empty"><h3>Événement introuvable</h3><p>L’événement demandé n’existe pas ou a été supprimé.</p><Button onClick={() => go('/evenements')}>Retour aux événements</Button></div></section>
@@ -420,11 +446,31 @@ function EventDetail({ event, loading, setEvents, go, flash }: any) {
   }
 
   const allowedStatuses = nextEventStatuses(event.status)
-  return <><button className="back-link" onClick={() => go('/evenements')}>← Retour aux événements</button>{error && <div className="warning">{error}</div>}<section className="event-hero"><div><div className="hero-badges"><Badge>{event.type}</Badge><Badge tone={eventStatusTone(event.status)}>{eventStatusLabel(event.status)}</Badge></div><h2>{event.title}</h2><p><CalendarDays size={16} />{prettyDate(event.date)} au {prettyDate(event.end)} <span /> <MapPin size={16} />{event.location}</p></div>{allowedStatuses.length > 0 && <div className="hero-badges"><select aria-label="Modifier le statut" value="" disabled={changingStatus} onChange={e => e.target.value && void changeStatus(e.target.value as EvenementStatut)}><option value="">Changer le statut…</option>{allowedStatuses.map(status => <option value={status} key={status}>{eventStatusLabel(status)}</option>)}</select><Button kind="secondary" onClick={() => setEditing(true)}>Modifier l’événement</Button></div>}</section>
+  return <><button className="back-link" onClick={() => go('/evenements')}>← Retour aux événements</button>{error && <div className="warning">{error}</div>}
+    <section className="event-hero">
+      <div>
+        <div className="hero-badges"><Badge>{event.type}</Badge><Badge tone={eventStatusTone(event.status)}>{eventStatusLabel(event.status)}</Badge></div>
+        <h2>{event.title}</h2>
+        <p><CalendarDays size={16} />{prettyDate(event.date)} au {prettyDate(event.end)} <span /> <MapPin size={16} />{event.location}</p>
+      </div>
+      {allowedStatuses.length > 0 && <div className="hero-badges">
+        <select aria-label="Modifier le statut" value="" disabled={changingStatus}
+          onChange={e => e.target.value && void changeStatus(e.target.value as EvenementStatut)}>
+          <option value="">Changer le statut…</option>
+          {allowedStatuses.map(status => {
+            const disabled = status === datedTransition && timedStatusBlocked
+            return <option value={status} key={status} disabled={disabled}>
+              {eventStatusLabel(status)}{disabled && (status === 'EN_COURS' ? ' — après le début' : ' — après la fin')}
+            </option>
+          })}
+        </select>
+        <Button kind="secondary" onClick={() => setEditing(true)}>Modifier l’événement</Button>
+      </div>}
+    </section>
     <div className="tabs">{['Vue d’ensemble', 'Salles', 'Prestataires', 'Invités', 'Budget'].map(t => <button className={tab === t ? 'active' : ''} onClick={() => setTab(t)} key={t}>{t}</button>)}</div>
     {tab === 'Vue d’ensemble' && <>
       <EventOverviewSummary key={event.id} eventId={event.id} onOpen={setTab} />
-      <EventOverview event={event} allowedStatuses={allowedStatuses} />
+      <EventOverview event={event} allowedStatuses={allowedStatuses} nextStatusAvailableAt={timedStatusBlocked ? transitionTime : undefined} />
     </>}
     {tab === 'Budget' && <BudgetDetail event={event} flash={flash} go={go} />}
     {tab === 'Salles' && <ReservationsEventPage event={event} flash={flash} />}
@@ -436,7 +482,9 @@ function EventDetail({ event, loading, setEvents, go, flash }: any) {
 
 const overviewDateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
 
-function EventOverview({ event, allowedStatuses }: { event: EventItem; allowedStatuses: EvenementStatut[] }) {
+function EventOverview({ event, allowedStatuses, nextStatusAvailableAt }: {
+  event: EventItem; allowedStatuses: EvenementStatut[]; nextStatusAvailableAt?: number
+}) {
   return <div className="detail-grid event-overview-panels">
     <section className="card event-overview-about">
       <CardHead title="À propos" subtitle="Informations générales" />
@@ -448,11 +496,13 @@ function EventOverview({ event, allowedStatuses }: { event: EventItem; allowedSt
         <div><span>Date et heure de fin</span><strong><time dateTime={event.end}>{overviewDateTime.format(new Date(event.end))}</time></strong></div>
       </div>
     </section>
-    <EventLifecycle status={event.status} allowedStatuses={allowedStatuses} />
+    <EventLifecycle status={event.status} allowedStatuses={allowedStatuses} nextStatusAvailableAt={nextStatusAvailableAt} />
   </div>
 }
 
-function EventLifecycle({ status, allowedStatuses }: { status: EvenementStatut; allowedStatuses: EvenementStatut[] }) {
+function EventLifecycle({ status, allowedStatuses, nextStatusAvailableAt }: {
+  status: EvenementStatut; allowedStatuses: EvenementStatut[]; nextStatusAvailableAt?: number
+}) {
   const currentIndex = eventLifecycle.findIndex(step => step === status)
   const nextStage = allowedStatuses.find(step => step !== 'ANNULE')
 
@@ -472,7 +522,8 @@ function EventLifecycle({ status, allowedStatuses }: { status: EvenementStatut; 
         </li>)}
       </ol>
       <p className="event-overview-next">{nextStage
-        ? <><span>Transition possible</span><strong>{eventStatusLabel(nextStage)}</strong></>
+        ? <><span>{nextStatusAvailableAt == null ? 'Transition possible' : 'Prochaine étape à partir du'}</span>
+          <strong>{nextStatusAvailableAt == null ? eventStatusLabel(nextStage) : overviewDateTime.format(nextStatusAvailableAt)}</strong></>
         : 'Le cycle de vie de cet événement est terminé.'}</p>
     </div>}
   </section>

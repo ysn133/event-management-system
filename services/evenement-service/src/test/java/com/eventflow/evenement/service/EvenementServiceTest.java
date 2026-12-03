@@ -9,15 +9,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,6 +32,7 @@ import com.eventflow.evenement.dto.EvenementStatusUpdateRequest;
 import com.eventflow.evenement.domain.EvenementStatut;
 import com.eventflow.evenement.exception.EvenementInUseException;
 import com.eventflow.evenement.exception.EvenementNotFoundException;
+import com.eventflow.evenement.exception.EventStatusTooEarlyException;
 import com.eventflow.evenement.exception.InvalidEventPeriodException;
 import com.eventflow.evenement.exception.InvalidStatusTransitionException;
 import com.eventflow.evenement.exception.OrganisateurNotFoundException;
@@ -52,8 +54,17 @@ class EvenementServiceTest {
     @Mock
     private OrganisateurValidationPort organisateurValidationPort;
 
-    @InjectMocks
     private EvenementService evenementService;
+
+    @BeforeEach
+    void setUp() {
+        evenementService = at(START);
+    }
+
+    private EvenementService at(OffsetDateTime time) {
+        return new EvenementService(evenementRepository, organisateurValidationPort,
+                Clock.fixed(time.toInstant(), ZoneOffset.UTC));
+    }
 
     @Test
     void createsEventWithDefaultStatus() {
@@ -97,6 +108,14 @@ class EvenementServiceTest {
                 .isInstanceOf(InvalidEventPeriodException.class);
 
         verify(evenementRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rejectsCreatingAFutureEventAlreadyFinished() {
+        when(organisateurValidationPort.existsById(ORGANIZER_ID)).thenReturn(true);
+        assertThatThrownBy(() -> evenementService.create(createRequest(ORGANIZER_ID, START, END, "TERMINE")))
+                .isInstanceOf(EventStatusTooEarlyException.class);
+        verifyNoInteractions(evenementRepository);
     }
 
     @Test
@@ -209,6 +228,46 @@ class EvenementServiceTest {
                 EVENT_ID, new EvenementStatusUpdateRequest(EvenementStatut.EN_COURS));
 
         assertThat(response.statut()).isEqualTo("EN_COURS");
+    }
+
+    @Test
+    void rejectsStartingBeforeTheScheduledStartButStillAllowsCancellation() {
+        var service = at(START.minusNanos(1));
+        var event = event(EVENT_ID, ORGANIZER_ID, "Workshop", "CONFIRME");
+        when(evenementRepository.findById(EVENT_ID)).thenReturn(Optional.of(event));
+        assertThatThrownBy(() -> service.updateStatus(EVENT_ID, new EvenementStatusUpdateRequest(EvenementStatut.EN_COURS)))
+                .isInstanceOf(EventStatusTooEarlyException.class);
+        assertThat(event.getStatut()).isEqualTo("CONFIRME");
+        verify(evenementRepository, never()).saveAndFlush(any());
+
+        when(evenementRepository.saveAndFlush(event)).thenReturn(event);
+        assertThat(service.updateStatus(EVENT_ID, new EvenementStatusUpdateRequest(EvenementStatut.ANNULE)).statut())
+                .isEqualTo("ANNULE");
+    }
+
+    @Test
+    void permitsFinishingAtTheEndInstantButNotBefore() {
+        var event = event(EVENT_ID, ORGANIZER_ID, "Workshop", "EN_COURS");
+        var request = new EvenementStatusUpdateRequest(EvenementStatut.TERMINE);
+        when(evenementRepository.findById(EVENT_ID)).thenReturn(Optional.of(event));
+        assertThatThrownBy(() -> at(END.minusNanos(1)).updateStatus(EVENT_ID, request))
+                .isInstanceOf(EventStatusTooEarlyException.class);
+        assertThat(event.getStatut()).isEqualTo("EN_COURS");
+        verify(evenementRepository, never()).saveAndFlush(any());
+
+        when(evenementRepository.saveAndFlush(event)).thenReturn(event);
+        assertThat(at(END.withOffsetSameInstant(ZoneOffset.ofHours(2))).updateStatus(EVENT_ID, request).statut())
+                .isEqualTo("TERMINE");
+    }
+
+    @Test
+    void fullUpdateCannotSetAnInProgressEventToStartInTheFuture() {
+        var event = event(EVENT_ID, ORGANIZER_ID, "Workshop", "EN_COURS");
+        var request = new EvenementUpdateRequest("Workshop", null, START.plusDays(1), END.plusDays(1), "Room A", "EN_COURS");
+        when(evenementRepository.findById(EVENT_ID)).thenReturn(Optional.of(event));
+        assertThatThrownBy(() -> evenementService.update(EVENT_ID, request))
+                .isInstanceOf(EventStatusTooEarlyException.class);
+        verify(evenementRepository, never()).saveAndFlush(any());
     }
 
     @Test

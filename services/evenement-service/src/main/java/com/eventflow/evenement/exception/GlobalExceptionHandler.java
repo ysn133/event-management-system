@@ -46,6 +46,13 @@ public class GlobalExceptionHandler {
                 exception.getMessage()));
     }
 
+    @ExceptionHandler(EventStatusTooEarlyException.class)
+    public ResponseEntity<ApiError> handleStatusTooEarly(EventStatusTooEarlyException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of(
+                "EVENT_STATUS_TOO_EARLY",
+                exception.getMessage()));
+    }
+
     @ExceptionHandler(InvalidEventSearchException.class)
     public ResponseEntity<ApiError> handleInvalidEventSearch(InvalidEventSearchException exception) {
         return ResponseEntity.badRequest().body(ApiError.of(

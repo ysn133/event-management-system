@@ -1,5 +1,6 @@
 package com.eventflow.evenement.service;
 
+import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -20,6 +21,7 @@ import com.eventflow.evenement.dto.EvenementUpdateRequest;
 import com.eventflow.evenement.dto.EvenementStatusUpdateRequest;
 import com.eventflow.evenement.exception.EvenementInUseException;
 import com.eventflow.evenement.exception.EvenementNotFoundException;
+import com.eventflow.evenement.exception.EventStatusTooEarlyException;
 import com.eventflow.evenement.exception.InvalidEventPeriodException;
 import com.eventflow.evenement.exception.InvalidStatusTransitionException;
 import com.eventflow.evenement.exception.InvalidEventSearchException;
@@ -30,18 +32,21 @@ import com.eventflow.evenement.repository.EvenementRepository;
 @Service
 public class EvenementService {
 
-    private static final String DEFAULT_STATUS = "PLANIFIE";
+    private static final EvenementStatut DEFAULT_STATUS = EvenementStatut.PLANIFIE;
     private static final java.util.Set<String> SORTABLE_FIELDS = java.util.Set.of(
             "id", "titre", "dateDebut", "dateFin", "statut", "organisateurId");
 
     private final EvenementRepository evenementRepository;
     private final OrganisateurValidationPort organisateurValidationPort;
+    private final Clock clock;
 
     public EvenementService(
             EvenementRepository evenementRepository,
-            OrganisateurValidationPort organisateurValidationPort) {
+            OrganisateurValidationPort organisateurValidationPort,
+            Clock clock) {
         this.evenementRepository = evenementRepository;
         this.organisateurValidationPort = organisateurValidationPort;
+        this.clock = clock;
     }
 
     @Transactional
@@ -50,6 +55,8 @@ public class EvenementService {
             throw new OrganisateurNotFoundException(request.organisateurId());
         }
         validatePeriod(request.dateDebut(), request.dateFin());
+        var status = request.statut() == null ? DEFAULT_STATUS : EvenementStatut.valueOf(request.statut());
+        validateStatusTime(status, request.dateDebut(), request.dateFin());
 
         Evenement evenement = new Evenement(
                 request.organisateurId(),
@@ -58,7 +65,7 @@ public class EvenementService {
                 request.dateDebut(),
                 request.dateFin(),
                 request.lieu(),
-                request.statut() == null ? DEFAULT_STATUS : request.statut());
+                status.name());
 
         try {
             return EvenementResponse.from(evenementRepository.saveAndFlush(evenement));
@@ -159,6 +166,7 @@ public class EvenementService {
         if (currentStatus.isTerminal() || !currentStatus.canTransitionTo(requestedStatus)) {
             throw new InvalidStatusTransitionException(evenement.getStatut(), request.statut());
         }
+        validateStatusTime(requestedStatus, request.dateDebut(), request.dateFin());
 
         evenement.update(
                 request.titre(),
@@ -180,6 +188,7 @@ public class EvenementService {
         if (!currentStatus.canTransitionTo(request.statut()) || currentStatus == request.statut()) {
             throw new InvalidStatusTransitionException(evenement.getStatut(), request.statut().name());
         }
+        validateStatusTime(request.statut(), evenement.getDateDebut(), evenement.getDateFin());
 
         evenement.updateStatut(request.statut().name());
         return EvenementResponse.from(evenementRepository.saveAndFlush(evenement));
@@ -201,6 +210,17 @@ public class EvenementService {
     private void validatePeriod(OffsetDateTime dateDebut, OffsetDateTime dateFin) {
         if (!dateFin.isAfter(dateDebut)) {
             throw new InvalidEventPeriodException();
+        }
+    }
+
+    private void validateStatusTime(EvenementStatut status, OffsetDateTime dateDebut, OffsetDateTime dateFin) {
+        OffsetDateTime earliest = switch (status) {
+            case EN_COURS -> dateDebut;
+            case TERMINE -> dateFin;
+            default -> null;
+        };
+        if (earliest != null && clock.instant().isBefore(earliest.toInstant())) {
+            throw new EventStatusTooEarlyException(status);
         }
     }
 }

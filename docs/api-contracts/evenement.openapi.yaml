@@ -19,6 +19,7 @@ paths:
       tags: [Events]
       operationId: createEvent
       summary: Create an event
+      description: An event can be created as EN_COURS only at or after its start, and as TERMINE only at or after its end.
       requestBody:
         required: true
         content:
@@ -40,6 +41,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Requested status is too early for the event dates (EVENT_STATUS_TOO_EARLY)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     get:
@@ -111,7 +118,9 @@ paths:
       tags: [Events]
       operationId: updateEvent
       summary: Update an event
-      description: The event ID and organizer association cannot be changed.
+      description: |
+        The event ID and organizer association cannot be changed.
+        Lifecycle timing is checked against the dates in the updated event.
       requestBody:
         required: true
         content:
@@ -130,7 +139,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Invalid lifecycle transition or terminal event
+          description: Invalid lifecycle transition, terminal event, or requested status too early
           content:
             application/json:
               schema:
@@ -162,6 +171,9 @@ paths:
       tags: [Events]
       operationId: updateEventStatus
       summary: Move an event to its next lifecycle status
+      description: |
+        EN_COURS is allowed from the scheduled start instant, and TERMINE from
+        the scheduled end instant. Status changes remain manual.
       requestBody:
         required: true
         content:
@@ -184,7 +196,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Invalid lifecycle transition
+          description: Invalid lifecycle transition, or requested status too early (EVENT_STATUS_TOO_EARLY)
           content:
             application/json:
               schema:
