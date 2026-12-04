@@ -76,7 +76,7 @@ class EvenementServiceTest {
             return savedEvent;
         });
 
-        EvenementResponse response = evenementService.create(request);
+        EvenementResponse response = at(START.minusNanos(1)).create(request);
 
         assertThat(response.id()).isEqualTo(EVENT_ID);
         assertThat(response.organisateurId()).isEqualTo(ORGANIZER_ID);
@@ -113,8 +113,19 @@ class EvenementServiceTest {
     @Test
     void rejectsCreatingAFutureEventAlreadyFinished() {
         when(organisateurValidationPort.existsById(ORGANIZER_ID)).thenReturn(true);
-        assertThatThrownBy(() -> evenementService.create(createRequest(ORGANIZER_ID, START, END, "TERMINE")))
+        assertThatThrownBy(() -> at(START.minusNanos(1)).create(createRequest(ORGANIZER_ID, START, END, "TERMINE")))
                 .isInstanceOf(EventStatusTooEarlyException.class);
+        verifyNoInteractions(evenementRepository);
+    }
+
+    @Test
+    void rejectsCreationAtOrBeforeTheCurrentInstantEvenWhenTheEndIsInTheFuture() {
+        when(organisateurValidationPort.existsById(ORGANIZER_ID)).thenReturn(true);
+        for (var start : List.of(START.minusHours(1), START.withOffsetSameInstant(ZoneOffset.ofHours(2)))) {
+            assertThatThrownBy(() -> evenementService.create(createRequest(ORGANIZER_ID, start, END, "PLANIFIE")))
+                    .isInstanceOf(InvalidEventPeriodException.class)
+                    .hasMessageContaining("dans le futur");
+        }
         verifyNoInteractions(evenementRepository);
     }
 

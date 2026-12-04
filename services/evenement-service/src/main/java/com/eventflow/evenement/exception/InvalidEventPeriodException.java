@@ -3,6 +3,10 @@ package com.eventflow.evenement.exception;
 public class InvalidEventPeriodException extends RuntimeException {
 
     public InvalidEventPeriodException() {
-        super("Event end date must be after its start date");
+        this("La date et l’heure de fin doivent être postérieures au début.");
+    }
+
+    public InvalidEventPeriodException(String message) {
+        super(message);
     }
 }

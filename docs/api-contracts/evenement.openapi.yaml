@@ -19,7 +19,9 @@ paths:
       tags: [Events]
       operationId: createEvent
       summary: Create an event
-      description: An event can be created as EN_COURS only at or after its start, and as TERMINE only at or after its end.
+      description: |
+        The start must be strictly in the future at creation time, and the end
+        must be after the start. A new event cannot be EN_COURS or TERMINE.
       requestBody:
         required: true
         content:

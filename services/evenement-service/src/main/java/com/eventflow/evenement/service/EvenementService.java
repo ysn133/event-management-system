@@ -55,6 +55,9 @@ public class EvenementService {
             throw new OrganisateurNotFoundException(request.organisateurId());
         }
         validatePeriod(request.dateDebut(), request.dateFin());
+        if (!request.dateDebut().toInstant().isAfter(clock.instant())) {
+            throw new InvalidEventPeriodException("La date et l’heure de début doivent être dans le futur.");
+        }
         var status = request.statut() == null ? DEFAULT_STATUS : EvenementStatut.valueOf(request.statut());
         validateStatusTime(status, request.dateDebut(), request.dateFin());
 

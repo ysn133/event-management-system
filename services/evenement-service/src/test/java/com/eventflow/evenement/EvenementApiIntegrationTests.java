@@ -1,6 +1,7 @@
 package com.eventflow.evenement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -13,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Clock;
 import java.time.OffsetDateTime;
 
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +25,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.eventflow.evenement.domain.Evenement;
@@ -33,6 +36,10 @@ import com.eventflow.evenement.repository.EvenementRepository;
 @org.springframework.security.test.context.support.WithMockUser
 @SpringBootTest
 class EvenementApiIntegrationTests {
+    private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-12-04T09:00:00Z");
+
+    @MockitoBean
+    private Clock eventClock;
 
     @Autowired
     private MockMvc mockMvc;
@@ -42,6 +49,7 @@ class EvenementApiIntegrationTests {
 
     @BeforeEach
     void setUp() {
+        when(eventClock.instant()).thenReturn(NOW.toInstant());
         evenementRepository.deleteAll();
     }
 
@@ -175,7 +183,7 @@ class EvenementApiIntegrationTests {
 
     @Test
     void rejectsEarlyStatusOnPatchAndOnFullUpdateWithoutSaving() throws Exception {
-        var now = OffsetDateTime.now();
+        var now = NOW;
         var current = evenementRepository.saveAndFlush(new Evenement(41L, "Ongoing", null,
                 now.minusHours(1), now.plusHours(1), "Rabat", "EN_COURS"));
         mockMvc.perform(patch("/api/evenements/{id}/statut", current.getId()).contentType(MediaType.APPLICATION_JSON)
@@ -187,6 +195,18 @@ class EvenementApiIntegrationTests {
                                 """.formatted(now.minusHours(1), now.plusHours(2))))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVENT_STATUS_TOO_EARLY"));
         assertThat(evenementRepository.findById(current.getId()).orElseThrow().getStatut()).isEqualTo("EN_COURS");
+    }
+
+    @Test
+    void rejectsCreatingAnEventWithAPastStart() throws Exception {
+        mockMvc.perform(post("/api/evenements").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"organisateurId":21,"titre":"Past start","dateDebut":"%s","dateFin":"%s"}
+                                """.formatted(NOW.minusHours(1), NOW.plusHours(1))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_EVENT_PERIOD"))
+                .andExpect(jsonPath("$.message").value("La date et l’heure de début doivent être dans le futur."));
+        assertThat(evenementRepository.count()).isZero();
     }
 
     @Test

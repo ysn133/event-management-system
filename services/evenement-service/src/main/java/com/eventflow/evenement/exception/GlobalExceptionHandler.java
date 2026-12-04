@@ -33,10 +33,10 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(InvalidEventPeriodException.class)
-    public ResponseEntity<ApiError> handleInvalidPeriod() {
+    public ResponseEntity<ApiError> handleInvalidPeriod(InvalidEventPeriodException exception) {
         return ResponseEntity.badRequest().body(ApiError.of(
                 "INVALID_EVENT_PERIOD",
-                "Event end date must be after its start date"));
+                exception.getMessage()));
     }
 
     @ExceptionHandler(InvalidStatusTransitionException.class)

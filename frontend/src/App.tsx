@@ -99,6 +99,8 @@ const toLocalDateTime = (value: string) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
   return local.toISOString().slice(0, 16)
 }
+const nextLocalMinute = (time: number) =>
+  toLocalDateTime(new Date((Math.floor(time / 60_000) + 1) * 60_000).toISOString())
 
 function Button({ children, onClick, kind = 'primary', type = 'button', disabled = false }: { children: ReactNode; onClick?: () => void; kind?: 'primary' | 'secondary' | 'ghost' | 'danger'; type?: 'button' | 'submit'; disabled?: boolean }) {
   return <button type={type} onClick={onClick} disabled={disabled} className={`btn btn-${kind}`}>{children}</button>
@@ -270,7 +272,19 @@ function EventsPage({ setEvents, go, flash }: { setEvents: (update: (events: Eve
   const [modal, setModal] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [minimumStart, setMinimumStart] = useState(() => nextLocalMinute(Date.now()))
+  const startTime = Date.parse(start)
+  const minimumEnd = Number.isFinite(startTime) ? nextLocalMinute(startTime) : minimumStart
   const invalidRange = Boolean(fromDate && toDate && fromDate > toDate)
+
+  useEffect(() => {
+    if (!modal) return
+    const refreshMinimum = () => setMinimumStart(nextLocalMinute(Date.now()))
+    const timer = window.setInterval(refreshMinimum, 1000)
+    return () => window.clearInterval(timer)
+  }, [modal])
 
   useEffect(() => {
     setResult(null)
@@ -293,9 +307,25 @@ function EventsPage({ setEvents, go, flash }: { setEvents: (update: (events: Eve
 
   const filtered = result?.content.map(mapEvenement) ?? []
   const searching = !invalidRange && !listError && result === null
+  const openCreate = () => {
+    setStart('')
+    setEnd('')
+    setError('')
+    setMinimumStart(nextLocalMinute(Date.now()))
+    setModal(true)
+  }
   const submit = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault()
     const form = new FormData(ev.currentTarget)
+    const now = Date.now()
+    if (!(startTime > now)) {
+      setError('La date et l’heure de début doivent être dans le futur.')
+      return
+    }
+    if (!(Date.parse(end) > startTime)) {
+      setError('La date et l’heure de fin doivent être postérieures au début.')
+      return
+    }
     setSaving(true)
     setError('')
     try {
@@ -318,7 +348,7 @@ function EventsPage({ setEvents, go, flash }: { setEvents: (update: (events: Eve
       setSaving(false)
     }
   }
-  return <><PageIntro eyebrow="Gestion" title="Événements" text="Planifiez et suivez tous vos événements depuis un seul espace." action="Créer un événement" onClick={() => setModal(true)} />
+  return <><PageIntro eyebrow="Gestion" title="Événements" text="Planifiez et suivez tous vos événements depuis un seul espace." action="Créer un événement" onClick={openCreate} />
     <section className="card table-card">
       <div className="event-list-toolbar">
         <label className="event-list-search">Rechercher
@@ -359,7 +389,24 @@ function EventsPage({ setEvents, go, flash }: { setEvents: (update: (events: Eve
         {result.totalPages > 1 && <div><button type="button" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Précédent</button><span aria-current="page"> {page + 1} / {result.totalPages} </span><button type="button" disabled={page + 1 >= result.totalPages} onClick={() => setPage(value => value + 1)}>Suivant</button></div>}
       </div>}
     </section>
-    {modal && <Modal title="Créer un événement" onClose={() => setModal(false)}><form onSubmit={submit} className="form-grid"><label className="full">Titre<input name="title" maxLength={200} required placeholder="Ex. Forum des entrepreneurs" /></label><label className="full">Lieu<input name="location" maxLength={255} placeholder="Ville ou adresse" /></label><label>Date et heure de début<input name="date" type="datetime-local" required /></label><label>Date et heure de fin<input name="end" type="datetime-local" required /></label><label className="full">Description<textarea name="description" placeholder="Décrivez l’événement..." /></label>{error && <p className="full warning">{error}</p>}<div className="form-actions full"><Button kind="secondary" onClick={() => setModal(false)}>Annuler</Button><Button type="submit">{saving ? 'Création...' : 'Créer l’événement'}</Button></div></form></Modal>}</>
+    {modal && <Modal title="Créer un événement" onClose={() => setModal(false)}>
+      <form onSubmit={submit} className="form-grid">
+        <label className="full">Titre<input name="title" maxLength={200} required placeholder="Ex. Forum des entrepreneurs" /></label>
+        <label className="full">Lieu<input name="location" maxLength={255} placeholder="Ville ou adresse" /></label>
+        <label>Date et heure de début<input name="date" type="datetime-local" required min={minimumStart} value={start} onChange={e => {
+          const next = e.target.value
+          setStart(next)
+          if (!next || (end && Date.parse(end) <= Date.parse(next))) setEnd('')
+          setError('')
+        }} /></label>
+        <label>Date et heure de fin<input name="end" type="datetime-local" required min={minimumEnd} value={end}
+          onChange={e => { setEnd(e.target.value); setError('') }} /></label>
+        <label className="full">Description<textarea name="description" placeholder="Décrivez l’événement..." /></label>
+        {error && <p className="full warning" role="alert">{error}</p>}
+        <div className="form-actions full"><Button kind="secondary" onClick={() => setModal(false)}>Annuler</Button>
+          <Button type="submit" disabled={saving}>{saving ? 'Création...' : 'Créer l’événement'}</Button></div>
+      </form>
+    </Modal>}</>
 }
 
 function useStatusClock(availableAt: number) {
